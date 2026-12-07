@@ -41,6 +41,10 @@ import androidx.compose.ui.unit.dp
 import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Link
+import com.composables.icons.lucide.Ban
+import com.composables.icons.lucide.UserMinus
+import com.composables.icons.lucide.UserPlus
+import androidx.compose.ui.draw.shadow
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Play
 import dev.segually.websim.data.ApiComment
@@ -101,6 +105,7 @@ private class ProfileState(val services: AppServices, val username: String, scop
         runCatching { services.api.userStats(username) }.onSuccess { stats = it }
         val me = services.userId
         if (me != null && me != u.id) runCatching { services.api.followingIds(me) }.onSuccess { following = u.id in it }
+        if (me != null && me != u.id) runCatching { services.api.blockedIds(me) }.onSuccess { blocked = u.id in it }
         projects.loadMore()
     }
 
@@ -115,6 +120,18 @@ private class ProfileState(val services: AppServices, val username: String, scop
             postsMore = page.hasNext
         }.onFailure { postsMore = false }
         postsLoading = false
+    }
+
+    var blocked by mutableStateOf(false)
+
+    suspend fun toggleBlock() {
+        val me = services.userId ?: run { services.showToast("Log in to block"); return }
+        val target = user?.id ?: return
+        val now = blocked
+        blocked = !now
+        runCatching { services.api.setBlocked(me, target, !now) }
+            .onSuccess { services.showToast(if (now) "Unblocked ${user?.username}" else "Blocked ${user?.username}") }
+            .onFailure { blocked = now; services.showToast(if (now) "Failed to unblock user" else "Failed to block user") }
     }
 
     suspend fun toggleFollow() {
@@ -144,7 +161,12 @@ fun ProfilePage(username: String, services: AppServices, landscape: Boolean, top
     var tab by remember(username) { mutableStateOf("projects") }
     LaunchedEffect(tab) { if (tab == "posts" && state.posts.isEmpty()) state.morePosts() }
     val bg = if (c.dark) Color(0xFF09090B) else Color.White
-    val tabsBg = if (c.dark) Color(0xFF09090B) else Color.White
+    // Measured on the site's mobile profile (light / dark); desktop keeps its own values.
+    val tabsBg = if (landscape) (if (c.dark) Color(0xFF09090B) else Color.White) else (if (c.dark) Color(0xFF0F0F0F) else Color(0xFFF4F4F5))
+    val tabOn = if (landscape) (if (c.dark) Color(0xFF262626).copy(alpha = 0.3f) else Color(0xFFF4F4F5).copy(alpha = 0.3f)) else (if (c.dark) Color(0xFF242424) else Color(0xFFF3F4F6))
+    val tabOnText = if (landscape) c.titleStrong else if (c.dark) Color(0xFFD3D3D3) else Color(0xFF111827)
+    val tabOffText = if (landscape) c.muted else if (c.dark) Color(0xFF9F9F9F) else Color(0xFF4B5563)
+    val underline = if (landscape) c.titleStrong else Color(0xFF3B82F6)
     val line = if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB)
 
     val body: @Composable (Modifier) -> Unit = { mod ->
@@ -154,11 +176,11 @@ fun ProfilePage(username: String, services: AppServices, landscape: Boolean, top
                 listOf("posts" to "Posts", "projects" to "Projects", "likes" to "Likes").forEach { (key, label) ->
                     val on = tab == key
                     Box(
-                        Modifier.weight(1f).fillMaxHeight().then(if (on) Modifier.background(if (c.dark) Color(0xFF262626).copy(alpha = 0.3f) else Color(0xFFF4F4F5).copy(alpha = 0.3f)) else Modifier).tapNoRipple { tab = key },
+                        Modifier.weight(1f).fillMaxHeight().then(if (on) Modifier.background(tabOn) else Modifier).tapNoRipple { tab = key },
                         contentAlignment = Alignment.Center,
                     ) {
-                        BasicText(label, style = wsText(14f, 20f, 500, if (on) c.titleStrong else c.muted))
-                        if (on) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(c.titleStrong))
+                        BasicText(label, style = wsText(14f, 20f, 500, if (on) tabOnText else tabOffText))
+                        if (on) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(underline))
                     }
                 }
             }
@@ -183,7 +205,7 @@ fun ProfilePage(username: String, services: AppServices, landscape: Boolean, top
             body(Modifier.width(399.dp).fillMaxHeight().background(bg))
         }
     } else {
-        Column(Modifier.fillMaxSize().background(if (c.dark) Color(0xFF09090B) else Color(0xFFF4F4F5)).padding(top = topInset)) {
+        Column(Modifier.fillMaxSize().background(if (c.dark) Color(0xFF171717) else Color(0xFFF4F4F5)).padding(top = topInset)) {
             Row(Modifier.fillMaxWidth().height(34.dp).background(bg).padding(horizontal = 8.dp).padding(top = 4.dp), verticalAlignment = Alignment.Top) {
                 Row(Modifier.height(30.dp).tapNoRipple(onClose), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) { LucideIcon(Lucide.ArrowLeft, 18.dp, if (c.dark) Color(0xFF9CA3AF) else Color(0xFF6B7280)) }
@@ -215,8 +237,28 @@ private fun ProfileHeader(state: ProfileState, landscape: Boolean) {
                     BasicText(user?.username ?: state.username, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), style = wsText(if (landscape) 20f else 18f, 28f, 700, c.titleStrong))
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(24.dp).tapNoRipple { clipboard.setText(androidx.compose.ui.text.AnnotatedString("https://websim.com/@${user?.username ?: state.username}")); services.showToast("Link copied") }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.Link, 16.dp, link) }
-                        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { LucideIcon(Lucide.Ellipsis, 16.dp, link) }
                         val me = services.userId
+                        var menu by remember { mutableStateOf(false) }
+                        Box {
+                            if (me != user?.id) Box(Modifier.size(24.dp).tapNoRipple { menu = true }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.Ellipsis, 16.dp, link) }
+                            if (menu) androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.IntOffset(0, 30), onDismissRequest = { menu = false }) {
+                                val shape = RoundedCornerShape(8.dp)
+                                val menuScope = rememberCoroutineScope()
+                                Column(Modifier.width(128.dp).shadow(10.dp, shape).clip(shape).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), shape).padding(4.dp)) {
+                                    if (user != null && me != user.id) {
+                                        listOf(
+                                            Triple(if (state.following == true) "Unfollow" else "Follow", if (state.following == true) Lucide.UserMinus else Lucide.UserPlus) { menuScope.launch { state.toggleFollow() } },
+                                            Triple(if (state.blocked) "Unblock" else "Block", Lucide.Ban) { menuScope.launch { state.toggleBlock() } },
+                                        ).forEach { (label, icon, act) ->
+                                            Row(Modifier.fillMaxWidth().height(32.dp).clip(RoundedCornerShape(4.dp)).tapNoRipple { menu = false; if (me == null) services.showToast("Log in first") else act() }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                LucideIcon(icon, 16.dp, c.titleStrong)
+                                                BasicText(label, style = wsText(14f, 20f, 400, c.titleStrong))
+                                            }
+                                        }
+                                    } else Box(Modifier.height(32.dp).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) { BasicText("No actions", style = wsText(14f, 20f, 400, sub)) }
+                                }
+                            }
+                        }
                         if (user != null && me != user.id) {
                             val following = state.following == true
                             val scope = rememberCoroutineScope()
@@ -270,8 +312,24 @@ private fun ProfileTab(state: ProfileState, tab: String, services: AppServices, 
                     .collect { if (it) state.morePosts() }
             }
             LazyColumn(modifier, state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = bottomInset + 16.dp)) {
+                // Your own profile starts with the same "What's happening?" box as the Feed (measured on the site).
+                if (services.userId != null && services.userId == state.user?.id) item("composer") {
+                    var busy by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                    Row(Modifier.fillMaxWidth().background(if (c.dark) Color(0xFF171717) else Color.White).padding(horizontal = 12.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        UserAvatarImage(services.images, state.user?.avatarUrl, 32.dp)
+                        Box(Modifier.weight(1f)) {
+                            CommentComposer("What's happening?", if (c.dark) Color(0xFF404040) else Color(0xFFD1D5DB), busy, submit = { text ->
+                                busy = true
+                                val ok = runCatching { services.api.postFeed(text.trim()) }.onSuccess { state.posts = listOf(it) + state.posts; services.showToast("Post created!") }.onFailure { services.showToast("Failed to create post. Please try again.") }.isSuccess
+                                busy = false
+                                ok
+                            }, label = "Post")
+                        }
+                    }
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB)))
+                }
                 items(state.posts, key = { it.id }) { post ->
-                    Box(Modifier.padding(horizontal = if (landscape) 0.dp else 0.dp)) { PostCard(post, state.postProjects[post.projectId], services, !landscape) }
+                    Box(Modifier.padding(horizontal = if (landscape) 0.dp else 0.dp)) { PostCard(post, state.postProjects[post.projectId], services, !landscape, flat = true) }
                 }
                 item("posts-footer") {
                     Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
@@ -319,9 +377,9 @@ private fun ProfileProjectCard(e: ProjectEntry, services: AppServices) {
     val shape = RoundedCornerShape(2.8.dp)
     val img = rememberImage(services.images, e.thumbnailSource?.let { services.images.thumbnailUrl(it) })
     val bg = if (c.dark) Color(0xFF262626) else Color(0xFFF3F4F6)
-    val info = if (c.dark) Color(0xFF18181B) else Color.White
-    val title = if (c.dark) Color(0xFFE5E7EB) else Color(0xFF1F2937)
-    val grey = if (c.dark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
+    val info = if (c.dark) Color(0xFF171717) else Color.White
+    val title = if (c.dark) Color(0xFFF3F4F6) else Color(0xFF1F2937)
+    val grey = Color(0xFF6B7280)
     Column(Modifier.fillMaxWidth().clip(shape).background(bg).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFD1D5DB), shape).tapNoRipple { services.openProject = e }.padding(1.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
             if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)

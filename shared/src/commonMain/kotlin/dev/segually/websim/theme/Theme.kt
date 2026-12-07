@@ -1,5 +1,8 @@
 package dev.segually.websim.theme
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -187,3 +190,8 @@ fun wsText(
 /** The wordmark face. The site uses Comic Sans MS Bold; Comic Neue (OFL) is the free stand-in. */
 @Composable
 fun wordmarkFontFamily(): FontFamily = FontFamily(Font(Res.font.comic_neue_bold, FontWeight.Bold))
+
+/** The Settings theme select: "auto" (system), "light" or "dark". Held in memory only. */
+object ThemeChoice {
+    var mode: String by androidx.compose.runtime.mutableStateOf("auto")
+}

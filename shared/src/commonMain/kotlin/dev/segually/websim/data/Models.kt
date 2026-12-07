@@ -128,6 +128,16 @@ fun compactCount(n: Long): String = when {
     else -> n.toString()
 }
 
+/** The project bar's counts (uppercase suffix, two significant digits: 304, 1.9K, 13K, 1.2M). Only 1862 → "1.9K" was checked on the site. */
+fun barCount(n: Long): String {
+    fun f(v: Double, suffix: String) = (if (v < 10) (kotlin.math.round(v * 10) / 10.0).toString().removeSuffix(".0") else kotlin.math.round(v).toLong().toString()) + suffix
+    return when {
+        n >= 1_000_000 -> f(n / 1_000_000.0, "M")
+        n >= 1_000 -> f(n / 1_000.0, "K")
+        else -> n.toString()
+    }
+}
+
 /** `GET /feed/posts` (the Feed tab): comments surfaced as posts, each tied to a project in `included_projects`. */
 @Serializable data class ApiEmoji(val name: String = "")
 @Serializable data class ApiReaction(val emoji: ApiEmoji = ApiEmoji(), @SerialName("user_ids") val userIds: List<String> = emptyList())
@@ -198,6 +208,20 @@ class CommentsChunk(val items: List<ApiComment>, val next: String?)
 @Serializable data class PlanPrices(val month: List<PlanPrice> = emptyList())
 @Serializable data class PlanData(val pricesByInterval: PlanPrices = PlanPrices())
 
+/** `GET /user/balances` → `{balances:{credit, subscription_credit}}`. */
+@Serializable data class Balances(val credit: Long = 0, @SerialName("subscription_credit") val subscriptionCredit: Long = 0)
+@Serializable data class BalancesResponse(val balances: Balances = Balances())
+
+/** One entry of `GET /user/rewards` (`daily_claim`, `tip`, `credit_purchase`, ...). */
+@Serializable data class Reward(
+    val type: String = "",
+    @SerialName("reward_amount") val rewardAmount: Long = 0,
+    @SerialName("current_streak") val currentStreak: Int = 0,
+    @SerialName("can_claim") val canClaim: Boolean = false,
+    @SerialName("next_claim_at") val nextClaimAt: String? = null,
+)
+@Serializable data class RewardsResponse(val rewards: List<Reward> = emptyList())
+
 /** `GET /users/:user/stats`. */
 @Serializable data class UserStats(
     @SerialName("total_likes") val totalLikes: Long = 0,
@@ -211,4 +235,27 @@ class CommentsChunk(val items: List<ApiComment>, val next: String?)
 @Serializable data class FollowEdge(@SerialName("following_id") val followingId: String = "", @SerialName("follower_id") val followerId: String = "")
 @Serializable data class FollowsResponse(val data: List<FollowEdge> = emptyList(), val included: List<ApiUser> = emptyList(), val meta: FollowsMeta = FollowsMeta())
 @Serializable data class FollowsMeta(@SerialName("has_next") val hasNext: Boolean = false, @SerialName("end_cursor") val endCursor: String? = null)
+@Serializable data class BlockEdge(@SerialName("blocked_id") val blockedId: String = "")
+@Serializable data class BlocksResponse(val data: List<BlockEdge> = emptyList())
 class UsersPage(val users: List<ApiUser>, val next: String?)
+
+/** `GET|PATCH /user/settings` → `{settings}`; the email flags are null until the user picks (the site treats null as on). */
+@Serializable data class UserSettings(
+    @SerialName("prompt_sfx") val promptSfx: String? = null,
+    @SerialName("sfx_asset_path") val sfxAssetPath: String? = null,
+    @SerialName("usage_refresh_emails") val usageRefreshEmails: Boolean? = null,
+    @SerialName("remix_emails") val remixEmails: Boolean? = null,
+    @SerialName("reply_emails") val replyEmails: Boolean? = null,
+)
+@Serializable data class UserSettingsResponse(val settings: UserSettings = UserSettings())
+@Serializable data class ConnectedApp(val name: String? = null, val id: String? = null)
+@Serializable data class ConnectedAppsResponse(val apps: List<ConnectedApp> = emptyList())
+
+/** `GET /assets2/user/liked-assets` → `{data:[...]}`; field names are the ones the site's card reads (`id` is the bucket key). */
+@Serializable data class LikedAsset(
+    val id: String = "",
+    val filename: String? = null,
+    @SerialName("content_type") val contentType: String = "",
+    @SerialName("liked_at") val likedAt: String? = null,
+)
+@Serializable data class LikedAssetsResponse(val data: List<LikedAsset> = emptyList())

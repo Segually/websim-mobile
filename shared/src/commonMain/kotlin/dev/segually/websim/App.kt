@@ -28,6 +28,7 @@ import dev.segually.websim.data.AppServices
 import dev.segually.websim.data.ImageLoader
 import dev.segually.websim.data.WebsimApi
 import dev.segually.websim.theme.DarkPalette
+import dev.segually.websim.theme.ThemeChoice
 import dev.segually.websim.theme.LightPalette
 import dev.segually.websim.theme.LocalWsPalette
 import dev.segually.websim.theme.WsTheme
@@ -46,7 +47,9 @@ import dev.segually.websim.ui.screens.MobileHome
  */
 @Composable
 fun App(auth: AuthManager, startWithLogin: Boolean = false, darkTheme: Boolean = isSystemInDarkTheme()) {
-    CompositionLocalProvider(LocalWsPalette provides if (darkTheme) DarkPalette else LightPalette) {
+    // Settings → Theme: "auto" follows the system, like the site's select.
+    val dark = when (ThemeChoice.mode) { "light" -> false; "dark" -> true; else -> darkTheme }
+    CompositionLocalProvider(LocalWsPalette provides if (dark) DarkPalette else LightPalette) {
         AppContent(auth, startWithLogin)
     }
 }

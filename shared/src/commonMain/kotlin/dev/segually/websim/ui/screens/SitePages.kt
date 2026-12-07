@@ -3,6 +3,7 @@ package dev.segually.websim.ui.screens
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import com.composables.icons.lucide.ChevronDown
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -33,10 +37,26 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.composables.icons.lucide.Coffee
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Pencil
+import com.composables.icons.lucide.CircleQuestionMark
+import com.composables.icons.lucide.Settings
+import com.composables.icons.lucide.Volume2
+import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.Gift
+import com.composables.icons.lucide.Sparkles
+import com.composables.icons.lucide.Hammer
+import com.composables.icons.lucide.ShoppingBag
+import com.composables.icons.lucide.Video
+import com.composables.icons.lucide.HandHeart
+import com.composables.icons.lucide.Globe
+import com.composables.icons.lucide.CalendarCheck
+import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.X
 import dev.segually.websim.data.AppServices
+import kotlinx.coroutines.launch
 import dev.segually.websim.data.EarningsData
 import dev.segually.websim.data.PlanData
 import dev.segually.websim.data.rememberImage
@@ -53,6 +73,7 @@ fun SitePage(page: String, services: AppServices, landscape: Boolean, topInset: 
         "creator" -> CreatorDashboard(services, topInset, bottomInset, onClose)
         "plan" -> PlanPage(services, topInset, bottomInset, onClose)
         "settings" -> SettingsPage(services, topInset, bottomInset, onClose)
+        "credits" -> CreditsPanel(services, landscape, topInset, bottomInset, onClose)
     }
 }
 
@@ -190,23 +211,283 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
     val plan = (services.plan ?: "free").replaceFirstChar { it.uppercase() }
     val grey = if (c.dark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
     val shape = RoundedCornerShape(8.dp)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var settings by remember { mutableStateOf<dev.segually.websim.data.UserSettings?>(null) }
+    var balance by remember { mutableStateOf<Long?>(null) }
+    var apps by remember { mutableStateOf<List<dev.segually.websim.data.ConnectedApp>?>(null) }
+    var themeMenu by remember { mutableStateOf(false) }
+    var identities by remember { mutableStateOf<List<String>>(emptyList()) }
+    var integrations by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    var showAll by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var creditsTip by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf("") }
+    var nameOk by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(Unit) {
+        runCatching { services.api.identities() }.onSuccess { identities = it }
+        runCatching { services.api.integrationStatus() }.onSuccess { integrations = it }
+        runCatching { services.api.userSettings() }.onSuccess { settings = it }
+        runCatching { services.api.balances() }.onSuccess { balance = it.credit + it.subscriptionCredit }
+        runCatching { services.api.connectedApps() }.onSuccess { apps = it }
+    }
+    fun save(field: String, value: Boolean?, text: String? = null) {
+        val before = settings
+        scope.launch {
+            runCatching { services.api.patchSettings(field, value, text) }.onSuccess { settings = it }.onFailure { settings = before; services.showToast("Couldn't save setting") }
+        }
+    }
+    @Composable fun Section(title: String) = BasicText(title, modifier = Modifier.padding(top = 24.dp, bottom = 8.dp), style = wsText(16f, 24f, 600, c.titleStrong))
+    @Composable fun Switch(on: Boolean, onChange: (Boolean) -> Unit) {
+        Box(Modifier.size(width = 40.dp, height = 24.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (on) Color(0xFF3E63DD) else if (c.dark) Color(0xFF404040) else Color(0xFFD4D4D8)).tapNoRipple { onChange(!on) }.padding(2.dp)) {
+            Box(Modifier.align(if (on) Alignment.CenterEnd else Alignment.CenterStart).size(20.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White))
+        }
+    }
+    @Composable fun Toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+        Row(Modifier.fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicText(label, modifier = Modifier.weight(1f), style = wsText(14f, 20f, 400, c.text))
+            Switch(on, onChange)
+        }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).tapNoRipple(onClose).padding(top = topInset, bottom = bottomInset), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 448.dp).fillMaxWidth().padding(16.dp).clip(shape).background(if (c.dark) Color(0xFF18181B) else Color.White).tapNoRipple { }.padding(24.dp)) {
+        Column(Modifier.widthIn(max = 448.dp).fillMaxWidth().padding(16.dp).clip(shape).background(if (c.dark) Color(0xFF18181B) else Color.White).tapNoRipple { }.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                LucideIcon(Lucide.Settings, 18.dp, c.titleStrong)
+                Spacer(Modifier.width(8.dp))
                 BasicText("Settings", modifier = Modifier.weight(1f), style = wsText(18f, 28f, 600, c.titleStrong))
                 Box(Modifier.size(24.dp).tapNoRipple(onClose), contentAlignment = Alignment.Center) { LucideIcon(Lucide.X, 16.dp, grey) }
             }
-            Row(Modifier.padding(top = 20.dp).fillMaxWidth().clip(shape).border(1.dp, if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB), shape).padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.padding(top = 20.dp).fillMaxWidth().clip(shape).border(1.dp, if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB), shape).padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(64.dp).clip(androidx.compose.foundation.shape.CircleShape)) { if (avatar != null) Image(avatar, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
-                BasicText("@${name ?: ""}", style = wsText(18f, 28f, 400, c.text))
+                BasicText("@${name ?: ""}", modifier = Modifier.weight(1f), style = wsText(18f, 28f, 400, c.text))
+                if (!editing) Box(Modifier.size(28.dp).tapNoRipple { draft = name ?: ""; editing = true }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.Pencil, 16.dp, grey) }
+            }
+            if (editing) {
+                val canSave = draft != name && draft.isNotBlank()
+                val line = if (c.dark) Color(0xFF404040) else Color(0xFFD4D4D8)
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, line, RoundedCornerShape(6.dp)).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+                        androidx.compose.foundation.text.BasicTextField(draft, { draft = it.trim() }, singleLine = true, textStyle = wsText(14f, 20f, 400, c.text), cursorBrush = androidx.compose.ui.graphics.SolidColor(c.text), modifier = Modifier.fillMaxWidth())
+                    }
+                    BasicText("Cancel", modifier = Modifier.tapNoRipple { editing = false }.padding(horizontal = 6.dp, vertical = 6.dp), style = wsText(14f, 20f, 500, c.text))
+                    BasicText("Save", modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(if (canSave) Color(0xFF3E63DD) else Color(0xFF9CA3AF)).tapNoRipple {
+                        if (!canSave) return@tapNoRipple
+                        scope.launch {
+                            runCatching {
+                                val (ok, free) = services.api.checkUsername(draft)
+                                if (!ok) services.showToast("Invalid username") else if (!free) services.showToast("Username is taken") else {
+                                    services.api.setUsername(draft); services.userName = draft; editing = false
+                                }
+                            }.onFailure { services.showToast("Couldn't change username") }
+                        }
+                    }.padding(horizontal = 10.dp, vertical = 6.dp), style = wsText(14f, 20f, 500, Color.White))
+                }
+            }
+            }
+            Column(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BasicText("Credits", style = wsText(16f, 24f, 400, grey))
+                    Box {
+                        Box(Modifier.size(14.dp).tapNoRipple { creditsTip = !creditsTip }) { LucideIcon(Lucide.CircleQuestionMark, 14.dp, grey) }
+                        if (creditsTip) androidx.compose.ui.window.Popup(alignment = Alignment.BottomCenter, offset = androidx.compose.ui.unit.IntOffset(0, 160), onDismissRequest = { creditsTip = false }) {
+                            BasicText("Credits come from daily claims and rewards. Everything you create spends credits based on what it actually uses.", modifier = Modifier.widthIn(max = 240.dp).clip(RoundedCornerShape(6.dp)).background(if (c.dark) Color(0xFF27272A) else Color(0xFF18181B)).padding(horizontal = 12.dp, vertical = 8.dp), style = wsText(12f, 16f, 400, Color.White))
+                        }
+                    }
+                }
+                Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BasicText(balance?.let { num(it) } ?: "…", style = wsText(30f, 36f, 700, c.titleStrong))
+                    LucideIcon(WsIcons.Credits, 24.dp, c.titleStrong)
+                }
             }
             Row(Modifier.padding(top = 20.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     BasicText("Current Plan", style = wsText(14f, 20f, 600, c.text))
                     BasicText(plan, style = wsText(12f, 16f, 400, grey))
                 }
-                BasicText(if (services.plan == null || services.plan == "free") "Upgrade Plan" else "Manage Plan", modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFF3E63DD)).tapNoRipple { services.openPage = "plan" }.padding(horizontal = 12.dp, vertical = 8.dp), style = wsText(14f, 20f, 500, Color.White))
+                BasicText("Manage Plan", modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFF3E63DD)).tapNoRipple { services.openPage = "plan" }.padding(horizontal = 12.dp, vertical = 8.dp), style = wsText(14f, 20f, 500, Color.White))
+            }
+            Row(Modifier.padding(top = 16.dp).fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicText("Theme", modifier = Modifier.weight(1f), style = wsText(14f, 20f, 600, c.text))
+                Box {
+                    Row(Modifier.width(96.dp).height(32.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFD4D4D8), RoundedCornerShape(6.dp)).tapNoRipple { themeMenu = true }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BasicText(dev.segually.websim.theme.ThemeChoice.mode.replaceFirstChar { it.uppercase() }, modifier = Modifier.weight(1f), style = wsText(14f, 20f, 400, c.text))
+                        LucideIcon(Lucide.ChevronDown, 16.dp, grey)
+                    }
+                    if (themeMenu) androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.IntOffset(0, 80), onDismissRequest = { themeMenu = false }) {
+                        Column(Modifier.width(96.dp).clip(RoundedCornerShape(6.dp)).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), RoundedCornerShape(6.dp)).padding(4.dp)) {
+                            listOf("light", "dark", "auto").forEach { m ->
+                                BasicText(m.replaceFirstChar { it.uppercase() }, modifier = Modifier.fillMaxWidth().height(32.dp).tapNoRipple { dev.segually.websim.theme.ThemeChoice.mode = m; themeMenu = false }.padding(horizontal = 8.dp).wrapContentHeight(Alignment.CenterVertically), style = wsText(14f, 20f, 400, c.text))
+                            }
+                        }
+                    }
+                }
+            }
+            val st = settings
+            Row(Modifier.padding(top = 8.dp).fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicText("Chime", modifier = Modifier.weight(1f), style = wsText(14f, 20f, 600, c.text))
+                if (st?.promptSfx != "off") st?.sfxAssetPath?.let { path -> Row(Modifier.weight(1.4f, fill = false).padding(end = 8.dp).tapNoRipple { services.api.playChime(path) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { LucideIcon(Lucide.Volume2, 14.dp, grey); BasicText(path.substringAfterLast('/'), maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(12f, 16f, 400, c.text)) } }
+                Switch(st?.promptSfx != "off") { save("prompt_sfx", null, if (it) "on" else "off") }
+            }
+            Section("Email Notifications")
+            Toggle("When usage limit refreshes", st?.usageRefreshEmails ?: true) { save("usage_refresh_emails", it) }
+            Toggle("When your project is remixed", st?.remixEmails ?: true) { save("remix_emails", it) }
+            Toggle("When you receive a comment", st?.replyEmails ?: true) { save("reply_emails", it) }
+            Section("App Notifications")
+            BasicText("Apps you've allowed to send notifications to your websim inbox.", style = wsText(14f, 20f, 400, grey))
+            BasicText("Apps you allow to notify you will appear here.", modifier = Modifier.padding(top = 8.dp), style = wsText(14f, 20f, 400, grey))
+            Section("Identities")
+            BasicText(if (showAll) "Show less" else "Show all", modifier = Modifier.padding(bottom = 8.dp).tapNoRipple { showAll = !showAll }, style = wsText(12f, 16f, 400, grey))
+            val ruleBorder = if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB)
+            @Composable fun ConnRow(name: String, connected: Boolean, detail: String? = null, action: String = "Connect") {
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(6.dp)).background(if (c.dark) Color(0xFF262626) else Color(0xFFF3F4F6)), contentAlignment = Alignment.Center) { BasicText(name.take(1), style = wsText(16f, 24f, 600, c.text)) }
+                    Column(Modifier.weight(1f)) {
+                        BasicText(name, style = wsText(14f, 20f, 400, c.text))
+                        if (detail != null) BasicText(detail, style = wsText(12f, 16f, 400, grey))
+                    }
+                    if (detail == null || connected) {
+                        if (connected) Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            LucideIcon(Lucide.Check, 16.dp, Color(0xFF16A34A)); BasicText("Connected", style = wsText(14f, 20f, 400, c.text))
+                        } else BasicText(action, modifier = Modifier.clip(RoundedCornerShape(4.dp)).tapNoRipple { services.showToast("Connecting accounts isn't available in the app yet") }.padding(horizontal = 8.dp, vertical = 6.dp), style = wsText(14f, 20f, 500, c.text))
+                    }
+                }
+            }
+            Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, ruleBorder, shape)) {
+                ConnRow("Discord", "discord" in identities)
+                if (showAll) { Box(Modifier.fillMaxWidth().height(1.dp).background(ruleBorder)); ConnRow("Google", "google" in identities) }
+            }
+            Section("Integrations")
+            Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, ruleBorder, shape)) {
+                ConnRow("ChatGPT", integrations["chatgpt"] == true)
+                Box(Modifier.fillMaxWidth().height(1.dp).background(ruleBorder))
+                ConnRow("Claude", integrations["claude"] == true, detail = if (integrations["claude"] == true) "Signed in" else "Not signed in. Choose “Use your Claude plan” in a build’s model picker.")
+                Box(Modifier.fillMaxWidth().height(1.dp).background(ruleBorder))
+                ConnRow("YouTube", integrations["youtube"] == true, action = "Connect YouTube")
+                Box(Modifier.fillMaxWidth().height(1.dp).background(ruleBorder))
+                ConnRow("TikTok", integrations["tiktok"] == true)
+            }
+            Section("Connected apps")
+            BasicText("Apps you've connected to your Websim account, like ChatGPT. They can build and read projects as you until you revoke them.", style = wsText(14f, 20f, 400, grey))
+            val list = apps
+            BasicText(if (list == null) "…" else if (list.isEmpty()) "No apps are connected to your account." else list.joinToString { it.name ?: "App" }, modifier = Modifier.padding(top = 8.dp), style = wsText(14f, 20f, 400, grey))
+        }
+    }
+}
+
+/** The rail's Credits popover: balance and the reward rows (`GET /user/balances`, `GET /user/rewards`). */
+@Composable
+private fun CreditsPanel(services: AppServices, landscape: Boolean, topInset: Dp, bottomInset: Dp, onClose: () -> Unit) {
+    val c = WsTheme.colors
+    var balance by remember { mutableStateOf<Long?>(null) }
+    var rewards by remember { mutableStateOf<List<dev.segually.websim.data.Reward>>(emptyList()) }
+    var about by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        runCatching { services.api.balances() }.onSuccess { balance = it.credit + it.subscriptionCredit }
+        runCatching { services.api.rewards() }.onSuccess { rewards = it }
+    }
+    val grey = if (c.dark) Color(0xFF9CA3AF) else Color(0xFF4B5563)
+    val card = if (c.dark) Color(0xFF262626) else Color.White
+    val border = if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB)
+    val shape = RoundedCornerShape(8.dp)
+    val daily = rewards.firstOrNull { it.type == "daily_claim" }
+    val tip = rewards.firstOrNull { it.type == "tip" }
+    @Composable fun RewardRow(title: String, sub: String, amount: Long? = null, bold: Boolean = true, action: String? = null, onTap: (() -> Unit)? = null, dot: Boolean = false) {
+        Box(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(shape).background(card).border(1.dp, border, shape).then(if (onTap != null) Modifier.tapNoRipple(onTap) else Modifier).padding(horizontal = 12.dp, vertical = 12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    BasicText(title, style = wsText(14f, 20f, if (bold) 700 else 400, if (bold) c.text else grey))
+                    if ('♦' in sub) Row(verticalAlignment = Alignment.CenterVertically) {
+                        BasicText(sub.substringBefore('♦'), style = wsText(12f, 16f, 400, grey))
+                        LucideIcon(WsIcons.Credits, 12.dp, grey)
+                        BasicText(sub.substringAfter('♦'), style = wsText(12f, 16f, 400, grey))
+                    } else BasicText(sub, style = wsText(12f, 16f, 400, grey))
+                }
+                if (amount != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                    BasicText("$amount", style = wsText(14f, 20f, if (bold) 700 else 400, if (bold) c.text else grey))
+                    LucideIcon(WsIcons.Credits, 12.dp, if (bold) c.text else grey)
+                }
+                if (action != null) BasicText(action, modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFF3E63DD).copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 4.dp), style = wsText(12f, 16f, 500, Color(0xFF3E63DD)))
+            }
+            if (dot) Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFFEF4444)))
+        }
+    }
+    Box(Modifier.fillMaxSize().background(if (landscape) Color.Transparent else Color.Black.copy(alpha = 0.4f)).tapNoRipple(onClose).padding(top = topInset, bottom = bottomInset), contentAlignment = if (landscape) Alignment.BottomEnd else Alignment.Center) {
+        Column(Modifier.then(if (landscape) Modifier.padding(end = 68.dp, bottom = 10.dp) else Modifier.padding(16.dp)).width(350.dp).clip(shape).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, border, shape).tapNoRipple { }.padding(16.dp)) {
+            if (about) { AboutCredits(c, grey, border) { about = false }; return@Column }
+            Box(Modifier.fillMaxWidth()) {
+                BasicText("Credits", modifier = Modifier.fillMaxWidth(), style = wsText(16f, 24f, 400, c.text).copy(textAlign = TextAlign.Center))
+                Box(Modifier.align(Alignment.CenterEnd).size(24.dp).tapNoRipple { about = true }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.Info, 15.dp, grey) }
+            }
+            Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                BasicText(balance?.let { num(it) } ?: "…", style = wsText(30f, 36f, 700, c.titleStrong))
+                LucideIcon(WsIcons.Credits, 24.dp, c.titleStrong)
+            }
+            if (daily != null) {
+                if (daily.canClaim && daily.rewardAmount > 0) RewardRow("Daily Credits", if (daily.currentStreak > 0) "Claim free credits · ${daily.currentStreak} day streak" else "Claim your free credits", amount = daily.rewardAmount, dot = true, onTap = {
+                    scope.launch {
+                        runCatching { services.api.claimReward("daily_claim") }.onSuccess { r ->
+                            rewards = rewards.map { old -> r.firstOrNull { it.type == old.type } ?: old }
+                            runCatching { services.api.balances() }.onSuccess { balance = it.credit + it.subscriptionCredit }
+                        }.onFailure { services.showToast("Couldn't claim credits") }
+                    }
+                })
+                else RewardRow("Daily Credits", daily.nextClaimAt?.let { at -> dev.segually.websim.data.parseInstant(at)?.let { "Next claim in " + untilLabel(it) } } ?: "Come back tomorrow", bold = false)
+            }
+            RewardRow("Tipped Credits", "Given by other users", amount = tip?.rewardAmount ?: 0, bold = (tip?.rewardAmount ?: 0) > 0)
+            // The site's "Learn more" is a link to /@websim/earn-with-videos (project i9y1z07ovqy78mzekmc8, read from its requests).
+            RewardRow("Video Rewards Program", "Earn ♦ by sharing videos", action = "Learn more", onTap = {
+                scope.launch {
+                    services.ensureProject("i9y1z07ovqy78mzekmc8")
+                    val entry = services.projectCache["i9y1z07ovqy78mzekmc8"]
+                    if (entry != null) { onClose(); services.openProject = entry } else services.showToast("Couldn't open the page")
+                }
+            })
+            RewardRow("Purchased Credits", "", bold = false, action = "Buy credits", onTap = { onClose(); services.openPage = "plan" })
+            RewardRow("Upgrade Plan", "Get weekly credits and more features", action = "View plans", onTap = { onClose(); services.openPage = "plan" })
+        }
+    }
+}
+
+/** The site's countdown: "5h 12m" or "42m". */
+private fun untilLabel(at: kotlinx.datetime.Instant): String {
+    val minutes = ((at.toEpochMilliseconds() - kotlin.time.Clock.System.now().toEpochMilliseconds()).coerceAtLeast(0) / 60_000)
+    val h = minutes / 60
+    return if (h > 0) "${h}h ${minutes % 60}m" else "${minutes % 60}m"
+}
+
+/** The ⓘ view of the Credits popover ("About credits"): copy, icons and sizes read from the live page. */
+@Composable
+private fun AboutCredits(c: dev.segually.websim.theme.WsPalette, grey: Color, border: Color, onBack: () -> Unit) {
+    val icon = if (c.dark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
+    val label = wsText(12f, 20f, 500, if (c.dark) Color(0xFFF1F7FE).copy(alpha = 0.71f) else Color(0xFF000714).copy(alpha = 0.624f)).copy(letterSpacing = 0.3.sp)
+    val shape = RoundedCornerShape(8.dp)
+    @Composable fun Group(title: String, rows: List<Pair<androidx.compose.ui.graphics.vector.ImageVector, String>>) {
+        BasicText(title.uppercase(), modifier = Modifier.padding(top = 8.dp, bottom = 4.dp), style = label)
+        Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, border, shape).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            rows.forEach { (ic, text) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.padding(top = 2.dp)) { LucideIcon(ic, 16.dp, icon) }
+                    BasicText(text, style = wsText(14f, 20f, 400, c.text))
+                }
             }
         }
     }
+    Box(Modifier.fillMaxWidth()) {
+        BasicText("About credits", modifier = Modifier.fillMaxWidth(), style = wsText(16f, 24f, 500, c.text).copy(textAlign = TextAlign.Center))
+        Box(Modifier.align(Alignment.CenterEnd).size(24.dp).clip(RoundedCornerShape(4.dp)).background(if (c.dark) Color(0xFF262626) else Color(0xFFF3F4F6)).tapNoRipple(onBack), contentAlignment = Alignment.Center) { LucideIcon(Lucide.X, 14.dp, grey) }
+    }
+    Group("How to earn", listOf(
+        Lucide.CalendarCheck to "Claim your daily credits",
+        Lucide.Globe to "Time spent on your projects by visitors who arrived from outside websim. Shared across a project and its forks.",
+        Lucide.HandHeart to "Tips from other users",
+        Lucide.Video to "Sharing videos of your projects",
+        Lucide.ShoppingBag to "Buying credits",
+    ))
+    Group("What they're for", listOf(
+        Lucide.Hammer to "Building with the Websim Agent",
+        Lucide.Sparkles to "Generating assets in your projects",
+        Lucide.Gift to "Tipping your favourite creators",
+    ))
+    BasicText("Websim Credits are not a cryptocurrency or form of investment, and cannot be exchanged for legal tender.", modifier = Modifier.padding(top = 16.dp), style = wsText(12f, 20f, 400, if (c.dark) Color(0xFFF1F7FE).copy(alpha = 0.71f) else Color(0xFF000714).copy(alpha = 0.624f)))
 }

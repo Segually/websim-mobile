@@ -54,6 +54,7 @@ import com.composables.icons.lucide.Send
 import com.composables.icons.lucide.TrendingUp
 import com.composables.icons.lucide.X
 import dev.segually.websim.data.ApiComment
+import dev.segually.websim.data.barCount
 import dev.segually.websim.data.ApiEmoji
 import dev.segually.websim.data.ApiReaction
 import dev.segually.websim.data.AppServices
@@ -399,13 +400,14 @@ private fun MobileProject(entry: ProjectEntry, services: AppServices, like: Like
             Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 ActionButton(onLike) {
                     LucideIcon(Lucide.Heart, 20.dp, if (like.liked) (if (c.dark) Red400 else Red500) else ink, filled = like.liked)
-                    BasicText("${like.count}", style = wsText(13f, 20f, 500, if (like.liked) (if (c.dark) Red400 else Red500) else ink.copy(alpha = 0.75f)))
+                    BasicText(barCount(like.count.toLong()), style = wsText(13f, 20f, 500, if (like.liked) (if (c.dark) Red400 else Red500) else ink.copy(alpha = 0.75f)))
                 }
                 ActionButton({ drawer = true }) {
                     LucideIcon(Lucide.MessageSquare, 20.dp, ink)
-                    BasicText("${p.stats.comments}", style = wsText(13f, 20f, 500, ink.copy(alpha = 0.75f)))
+                    BasicText(barCount(p.stats.comments.toLong()), style = wsText(13f, 20f, 500, ink.copy(alpha = 0.75f)))
                 }
-                ActionButton({}) { LucideIcon(Lucide.Send, 20.dp, ink) }
+                val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                ActionButton({ clipboard.setText(androidx.compose.ui.text.AnnotatedString("https://websim.com/p/${p.id}")); services.showToast("Link copied to clipboard") }) { LucideIcon(Lucide.Send, 20.dp, ink) }
                 Spacer(Modifier.weight(1f))
                 Row(
                     Modifier.height(32.dp).clip(CircleShape).border(1.dp, ink.copy(alpha = 0.3f), CircleShape).padding(horizontal = 12.dp),
@@ -419,8 +421,7 @@ private fun MobileProject(entry: ProjectEntry, services: AppServices, like: Like
                 UserAvatarImage(services.images, p.createdBy?.avatarUrl, 32.dp, Modifier.tapNoRipple { services.openProfileOf(p.createdBy?.username) })
                 BasicText(p.title?.takeIf { it.isNotBlank() } ?: "Untitled", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false), style = wsText(14f, 20f, 600, ink))
                 LucideIcon(Lucide.ChevronUp, 16.dp, ink.copy(alpha = 0.75f))
-                Spacer(Modifier.weight(1f))
-                Wordmark(18f, 27f, 0.1f, c.headerWordmark)
+                Box(Modifier.weight(1f, fill = false).widthIn(min = 72.dp), contentAlignment = Alignment.CenterEnd) { Wordmark(18f, 27f, 0.1f, c.headerWordmark) }
             }
             Spacer(Modifier.height(bottomInset))
         }

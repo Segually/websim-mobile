@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.Image
@@ -47,11 +48,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.appendInlineContent
 import com.composables.icons.lucide.ChartNoAxesColumn
 import com.composables.icons.lucide.Download
 import com.composables.icons.lucide.FolderHeart
 import com.composables.icons.lucide.Heart
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.BellOff
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.Settings
@@ -132,6 +135,7 @@ private fun NotificationRow(n: ApiNotification, services: AppServices, mobile: B
     // Like the site: a project notification opens its project; a comment/reply one opens the project of its comment block.
     val target = n.projectId ?: n.body.firstOrNull { it.type == "project_comment_block" && it.projectId != null }?.projectId
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var read by remember(n.id) { mutableStateOf(n.read) }
     Column(Modifier.fillMaxWidth().then(if (target != null) Modifier.tapNoRipple { scope.launch { services.openProjectById(target) } } else Modifier)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = if (mobile) 8.dp else 16.dp, vertical = if (mobile) 20.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -145,7 +149,15 @@ private fun NotificationRow(n: ApiNotification, services: AppServices, mobile: B
                     UserAvatarImage(services.images, services.userCache[first]?.avatarUrl, size)
                 }
                 BasicText(n.title.toAnnotated(ink, services), modifier = Modifier.weight(1f), style = wsText(16f, 24f, 400, ink.dim))
-                if (!n.read) Box(Modifier.padding(start = 8.dp).size(if (mobile) 16.dp else 12.dp).clip(CircleShape).background(Color(0xFFEF4444)))
+                if (n.projectId != null) Box(Modifier.padding(start = 4.dp).size(24.dp).tapNoRipple {
+                    scope.launch {
+                        runCatching { services.api.muteProject(n.projectId) }.onSuccess {
+                            if (!read) { read = true; runCatching { services.api.markRead(n.id) }; services.refreshUnread() }
+                            services.showToast("Muted — this project can no longer notify you")
+                        }.onFailure { services.showToast("Could not mute this project") }
+                    }
+                }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.BellOff, 16.dp, c.text.copy(alpha = 0.4f)) }
+                if (!read) Box(Modifier.padding(start = 8.dp).size(if (mobile) 16.dp else 12.dp).clip(CircleShape).background(Color(0xFFEF4444)))
             }
             if (n.body.isNotEmpty()) {
                 val text = n.body.filter { it.type != "project_block" && it.type != "site_block" && it.type != "project_comment_block" }
@@ -300,28 +312,27 @@ fun LikesPanel(services: AppServices) {
     val scope = rememberCoroutineScope()
     val feed = remember(services) { PagedFeed(scope) { services.api.likes(it) }.also { it.loadMore() } }
     var query by remember { mutableStateOf("") }
+    var tab by remember { mutableStateOf("projects") }
     val listState = rememberLazyListState()
     LoadMoreOnEnd(listState, feed)
     val tabLine = if (c.dark) Color(0xFF374151) else Color(0xFFE5E7EB)
     val active = if (c.dark) Blue400 else Blue600
     Column(Modifier.fillMaxSize().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.padding(horizontal = 8.dp).fillMaxWidth()) {
-            Column {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LucideIcon(Lucide.FolderHeart, 16.dp, active)
-                    BasicText("Projects", style = wsText(14f, 20f, 500, active))
-                }
-                Box(Modifier.width(98.6.dp).height(2.dp).background(Blue500))
-            }
-            Column {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    LucideIcon(Lucide.Heart, 16.dp, c.muted)
-                    BasicText("Assets", style = wsText(14f, 20f, 500, c.muted))
+            listOf("projects" to ("Projects" to Lucide.FolderHeart), "assets" to ("Assets" to Lucide.Heart)).forEach { (key, v) ->
+                val on = tab == key
+                Column(Modifier.tapNoRipple { tab = key; query = "" }) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        LucideIcon(v.second, 16.dp, if (on) active else c.muted)
+                        BasicText(v.first, style = wsText(14f, 20f, 500, if (on) active else c.muted))
+                    }
+                    Box(Modifier.width(if (key == "projects") 98.6.dp else 85.dp).height(2.dp).background(if (on) Blue500 else Color.Transparent))
                 }
             }
         }
         Box(Modifier.padding(horizontal = 8.dp).fillMaxWidth().height(1.dp).background(tabLine).offset(y = (-9).dp))
-        Box(Modifier.padding(horizontal = 8.dp).offset(y = (-9).dp)) { PanelSearch(query, { query = it }, "Search project likes", 12, 40) }
+        Box(Modifier.padding(horizontal = 8.dp).offset(y = if (tab == "assets") 1.dp else (-9).dp)) { PanelSearch(query, { query = it }, if (tab == "assets") "Search liked assets" else "Search project likes", 12, 40) }
+        if (tab == "assets") { LikedAssetsGrid(services, query); return@Column }
         val shown = if (query.isBlank()) feed.items else feed.items.filter { it.project?.title?.contains(query, ignoreCase = true) == true }
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (shown.isEmpty() && !feed.loading) item {
@@ -400,5 +411,62 @@ fun MobileTabHeader(title: String, action: String? = null) {
             }
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(if (c.dark) Color(0xFF27272A) else Color(0xFFE5E7EB)))
+    }
+}
+
+
+/** Liked assets: 3 columns of 100dp tiles with a 2-line filename, as the site's panel lays them out. */
+@Composable
+private fun LikedAssetsGrid(services: AppServices, query: String) {
+    val c = WsTheme.colors
+    val scope = rememberCoroutineScope()
+    var assets by remember { mutableStateOf<List<dev.segually.websim.data.LikedAsset>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var more by remember { mutableStateOf(true) }
+    suspend fun load() {
+        loading = true
+        runCatching { services.api.likedAssets(assets.size) }.onSuccess { assets = assets + it; more = it.size == 20 }.onFailure { more = false }
+        loading = false
+    }
+    LaunchedEffect(Unit) { load() }
+    val shown = if (query.isBlank()) assets else assets.filter { (it.filename ?: "").contains(query, true) || it.contentType.contains(query, true) }
+    val m = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        if (shown.isEmpty() && !loading) item {
+            Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BasicText(
+                    androidx.compose.ui.text.buildAnnotatedString { append("No liked assets yet! Click the "); appendInlineContent("heart", "♡"); append(" button on assets to save them here") },
+                    inlineContent = mapOf("heart" to androidx.compose.foundation.text.InlineTextContent(androidx.compose.ui.text.Placeholder(16.sp, 16.sp, androidx.compose.ui.text.PlaceholderVerticalAlign.Center)) { LucideIcon(Lucide.Heart, 16.dp, m) }),
+                    style = wsText(14f, 20f, 400, m).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                )
+                LucideIcon(Lucide.Heart, 32.dp, if (c.dark) Color(0xFF737373) else Color(0xFF9CA3AF))
+            }
+        }
+        items(shown.chunked(3)) { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                row.forEach { a ->
+                    Column(Modifier.width(100.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.size(100.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB)), contentAlignment = Alignment.Center) {
+                            val url = when {
+                                a.contentType.startsWith("image/") -> "https://project-assets.websim.com/${a.id}"
+                                a.contentType.startsWith("model/") -> "https://project-assets-thumbnails.websim.com/${a.id}"
+                                else -> null
+                            }
+                            val img = rememberImage(services.images, url)
+                            if (img != null) Image(img, a.filename, Modifier.fillMaxSize(), contentScale = if (a.contentType.startsWith("model/")) ContentScale.Fit else ContentScale.Crop)
+                            Box(Modifier.align(Alignment.BottomEnd).padding(4.dp).size(24.dp).clip(androidx.compose.foundation.shape.CircleShape).background((if (c.dark) Color(0xFF262626) else Color.White).copy(alpha = 0.8f)).tapNoRipple {
+                                scope.launch {
+                                    val had = assets
+                                    assets = assets.filter { it.id != a.id }
+                                    runCatching { services.api.likeAsset(a.id, false) }.onFailure { assets = had; services.showToast("Couldn't unlike asset") }
+                                }
+                            }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.Heart, 14.dp, Color(0xFFEF4444), filled = true) }
+                        }
+                        BasicText(a.filename ?: "", maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp), style = wsText(12f, 16f, 400, m).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
+                    }
+                }
+            }
+        }
+        if (more && !loading && assets.isNotEmpty()) item { LaunchedEffect(assets.size) { load() } }
     }
 }

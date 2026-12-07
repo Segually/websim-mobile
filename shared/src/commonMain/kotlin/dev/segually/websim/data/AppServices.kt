@@ -79,8 +79,16 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
     var emoji by mutableStateOf<Map<String, String>>(emptyMap())
         private set
 
+    var emojiCells by mutableStateOf<Map<String, Pair<Int, Int>>>(emptyMap())
+        private set
+
+    var recentEmojis by mutableStateOf<List<String>>(emptyList())
+
+    var emojiCategories by mutableStateOf<List<Pair<String, List<String>>>>(emptyList())
+        private set
+
     suspend fun loadEmoji() {
-        if (emoji.isEmpty()) runCatching { api.emojiGlyphs() }.onSuccess { emoji = it }
+        if (emoji.isEmpty()) runCatching { api.emojiData() }.onSuccess { emoji = it.glyphs; emojiCells = it.cells; emojiCategories = it.categories }
     }
 
     suspend fun refreshUnread() {

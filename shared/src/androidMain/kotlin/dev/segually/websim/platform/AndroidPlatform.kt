@@ -20,6 +20,20 @@ class AndroidPlatform(context: Context, override val browser: ExternalBrowser) :
 
     override fun randomBytes(size: Int): ByteArray = ByteArray(size).also(random::nextBytes)
     override fun sha256(input: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(input)
+
+    private var player: android.media.MediaPlayer? = null
+    override fun playSound(url: String) {
+        runCatching {
+            player?.release()
+            player = android.media.MediaPlayer().apply {
+                setDataSource(url)
+                setOnPreparedListener { it.start() }
+                setOnCompletionListener { it.release(); if (player === it) player = null }
+                setOnErrorListener { mp, _, _ -> mp.release(); if (player === mp) player = null; true }
+                prepareAsync()
+            }
+        }
+    }
 }
 
 /**

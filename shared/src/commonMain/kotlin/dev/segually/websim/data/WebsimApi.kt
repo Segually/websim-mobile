@@ -81,16 +81,35 @@ class WebsimApi(private val auth: AuthManager) {
     }
 
     /** `GET /emoji-data/15` (emoji-mart data) reduced to shortcode → native glyph. */
-    suspend fun emojiGlyphs(): Map<String, String> {
+    /** Emoji-mart data: native glyph, sprite-sheet cell and categories per shortcode. */
+    class EmojiData(val glyphs: Map<String, String>, val cells: Map<String, Pair<Int, Int>>, val categories: List<Pair<String, List<String>>>)
+
+    suspend fun emojiData(): EmojiData {
         val root = get<kotlinx.serialization.json.JsonObject>("/emoji-data/15")
-        val emojis = root["emojis"] as? kotlinx.serialization.json.JsonObject ?: return emptyMap()
-        return buildMap {
-            for ((id, v) in emojis) {
-                val skins = (v as? kotlinx.serialization.json.JsonObject)?.get("skins") as? kotlinx.serialization.json.JsonArray ?: continue
-                val native = ((skins.firstOrNull() as? kotlinx.serialization.json.JsonObject)?.get("native") as? kotlinx.serialization.json.JsonPrimitive)?.content
-                if (native != null) put(id, native)
-            }
+        val cats = (root["categories"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { c ->
+            val o = c as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            val id = (o["id"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return@mapNotNull null
+            id to ((o["emojis"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } ?: emptyList())
+        } ?: emptyList()
+        val glyphs = HashMap<String, String>(); val cells = HashMap<String, Pair<Int, Int>>()
+        val emojis = root["emojis"] as? kotlinx.serialization.json.JsonObject
+        for ((id, v) in emojis ?: kotlinx.serialization.json.JsonObject(emptyMap())) {
+            val skin = ((v as? kotlinx.serialization.json.JsonObject)?.get("skins") as? kotlinx.serialization.json.JsonArray)?.firstOrNull() as? kotlinx.serialization.json.JsonObject ?: continue
+            (skin["native"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.let { glyphs[id] = it }
+            val x = (skin["x"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+            val y = (skin["y"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+            if (x != null && y != null) cells[id] = x to y
         }
+        return EmojiData(glyphs, cells, cats)
+    }
+
+    /** `GET /user/recently-used-emojis` → `{emojis:[{emoji,frecency_score}]}`, best first (what "Frequently used" shows). */
+    suspend fun recentEmojis(): List<String> {
+        val root = get<kotlinx.serialization.json.JsonObject>("/user/recently-used-emojis")
+        return (root["emojis"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { e ->
+            val o = e as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            ((o["emoji"] as? kotlinx.serialization.json.JsonPrimitive)?.content) to ((o["frecency_score"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull() ?: 0.0)
+        }?.sortedByDescending { it.second }?.mapNotNull { it.first } ?: emptyList()
     }
 
     /** `GET /projects/:id/comments?first=20&sort_by=best&only_video=false[&after=cursor]` — exactly what the site requests. */
@@ -113,6 +132,70 @@ class WebsimApi(private val auth: AuthManager) {
     /** A Feed-tab post: the site posts a comment with `source: "comments"` on its fixed feed project. */
     /** `GET /dashboard/creator-earnings?period=` (all_time, last_day, last_week, last_month). */
     suspend fun creatorEarnings(period: String): EarningsData = get<EarningsResponse>("/dashboard/creator-earnings", mapOf("period" to period)).data
+
+    suspend fun userSettings(): UserSettings = get<UserSettingsResponse>("/user/settings").settings
+
+    /** `PATCH /user/settings` with a single field (verified live; needs the bearer token, a cookie alone gets 401). */
+    suspend fun patchSettings(field: String, value: Boolean?, text: String? = null): UserSettings {
+        val body = buildJsonObject { if (text != null) put(field, text) else put(field, value) }.toString()
+        val r = auth.api(HttpMethod.Patch, "/user/settings", body = body)
+        if (!r.ok) throw ApiException(r.status, "settings failed (${r.status})")
+        return json.decodeFromString<UserSettingsResponse>(r.body).settings
+    }
+
+    /** `POST /check-username` `{username}` → `{available, valid}` (verified live). */
+    suspend fun checkUsername(name: String): Pair<Boolean, Boolean> {
+        val r = auth.api(HttpMethod.Post, "/check-username", body = buildJsonObject { put("username", name) }.toString())
+        if (!r.ok) throw ApiException(r.status, "check failed (${r.status})")
+        val o = kotlinx.serialization.json.Json.parseToJsonElement(r.body) as kotlinx.serialization.json.JsonObject
+        fun b(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+        return b("valid") to b("available")
+    }
+
+    /** `PATCH /user` `{username}` → `{user}` (verified live). */
+    suspend fun setUsername(name: String) {
+        val r = auth.api(HttpMethod.Patch, "/user", body = buildJsonObject { put("username", name) }.toString())
+        if (!r.ok) throw ApiException(r.status, "rename failed (${r.status})")
+    }
+
+    /** Chime URL as the site builds it (verified in the browser): `<bucket>.c.websim.com/<file>?v=<version>` from `bucket/version/file`. */
+    fun playChime(sfxAssetPath: String) {
+        val parts = sfxAssetPath.split('/')
+        if (parts.size < 3) return
+        auth.playSound("https://${parts[0]}.c.websim.com/${parts.drop(2).joinToString("/")}?v=${parts[1]}")
+    }
+
+    suspend fun identities(): List<String> = auth.identities()
+
+    /** The Settings integration rows: `GET /openai/status`, `/tiktok/status` → `{connected}`, `/youtube/status` → `{hasAccess}`, `/builder/claude/status` → `{signed_in}`. */
+    suspend fun integrationStatus(): Map<String, Boolean> {
+        suspend fun flag(path: String, key: String): Boolean = runCatching {
+            ((kotlinx.serialization.json.Json.parseToJsonElement(auth.api(HttpMethod.Get, path).body) as? kotlinx.serialization.json.JsonObject)?.get(key) as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+        }.getOrDefault(false)
+        return mapOf("chatgpt" to flag("/openai/status", "connected"), "tiktok" to flag("/tiktok/status", "connected"), "youtube" to flag("/youtube/status", "hasAccess"), "claude" to flag("/builder/claude/status", "signed_in"))
+    }
+
+    suspend fun connectedApps(): List<ConnectedApp> = get<ConnectedAppsResponse>("/user/connected-apps").apps
+
+    /** `GET /assets2/user/liked-assets?limit=20&offset=` (entry fields from the bundle). */
+    suspend fun likedAssets(offset: Int): List<LikedAsset> =
+        get<LikedAssetsResponse>("/assets2/user/liked-assets", mapOf("limit" to "20", "offset" to "$offset")).data
+
+    /** `POST /assets2/:bucket_key/like` `{action:"like"|"unlike"}` (bundle only). */
+    suspend fun likeAsset(bucketKey: String, like: Boolean) {
+        val r = auth.api(HttpMethod.Post, "/assets2/$bucketKey/like", body = buildJsonObject { put("action", if (like) "like" else "unlike") }.toString())
+        if (!r.ok) throw ApiException(r.status, "asset like failed (${r.status})")
+    }
+
+    suspend fun balances(): Balances = get<BalancesResponse>("/user/balances").balances
+    suspend fun rewards(): List<Reward> = get<RewardsResponse>("/user/rewards").rewards
+
+    /** `POST /user/rewards/claim` `{type}` → `{rewards:[...]}` (verified live with `daily_claim`). */
+    suspend fun claimReward(type: String): List<Reward> {
+        val r = auth.api(HttpMethod.Post, "/user/rewards/claim", body = buildJsonObject { put("type", type) }.toString())
+        if (!r.ok) throw ApiException(r.status, "Couldn't claim (${r.status})")
+        return json.decodeFromString<RewardsResponse>(r.body).rewards
+    }
 
     suspend fun planData(): PlanData = get("/user/subscription/plan-data")
 
@@ -156,10 +239,20 @@ class WebsimApi(private val auth: AuthManager) {
         return UsersPage(order.mapNotNull { byId[it] }, res.meta.endCursor.takeIf { res.meta.hasNext })
     }
 
-    /** `POST|DELETE /users/:me/following-users/:target` (found in the site's bundle). */
+    /** `POST|DELETE /users/:me/following-users/:target` → 201 / 204 (verified live). */
     suspend fun setFollowing(me: String, target: String, follow: Boolean) {
         val r = auth.api(if (follow) HttpMethod.Post else HttpMethod.Delete, "/users/$me/following-users/$target", emptyMap(), null)
         if (!r.ok) throw ApiException(r.status, "follow failed (${r.status})")
+    }
+
+    /** `GET /users/:me/blocked-users` → `{data:[{blocker_id, blocked_id, created_at}]}` (verified live). */
+    suspend fun blockedIds(me: String): Set<String> =
+        get<BlocksResponse>("/users/$me/blocked-users", mapOf("first" to "100")).data.map { it.blockedId }.toSet()
+
+    /** `POST|DELETE /users/:me/blocked-users/:target` → 201 / 204 (verified live). */
+    suspend fun setBlocked(me: String, target: String, block: Boolean) {
+        val r = auth.api(if (block) HttpMethod.Post else HttpMethod.Delete, "/users/$me/blocked-users/$target", emptyMap(), null)
+        if (!r.ok) throw ApiException(r.status, "block failed (${r.status})")
     }
 
     suspend fun postFeed(text: String): ApiComment = postComment(FEED_PROJECT_ID, text, source = "comments")
@@ -218,6 +311,18 @@ class WebsimApi(private val auth: AuthManager) {
     suspend fun markAllRead() {
         val r = auth.api(HttpMethod.Put, "/user/notifications", body = """{"read":true}""")
         if (!r.ok) throw ApiException(r.status, "Couldn't mark notifications read (${r.status})")
+    }
+
+    /** `PATCH /user/notifications/:id` `{read: true}` (read from the site's bundle). */
+    suspend fun markRead(id: String) {
+        val r = auth.api(HttpMethod.Patch, "/user/notifications/$id", body = """{"read":true}""")
+        if (!r.ok) throw ApiException(r.status, "Couldn't mark read (${r.status})")
+    }
+
+    /** "Mute this project" on a project notification: `DELETE /projects/:id/subscription` (`PUT` re-subscribes). */
+    suspend fun muteProject(projectId: String) {
+        val r = auth.api(HttpMethod.Delete, "/projects/$projectId/subscription")
+        if (!r.ok) throw ApiException(r.status, "Couldn't mute project (${r.status})")
     }
 
     /** `GET /user/subscription` — the plan behind the profile menu's "Upgrade/Manage Plan (name)". */

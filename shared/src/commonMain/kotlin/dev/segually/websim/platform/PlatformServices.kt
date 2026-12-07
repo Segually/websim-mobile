@@ -6,6 +6,8 @@ interface PlatformServices {
     val browser: ExternalBrowser
     fun randomBytes(size: Int): ByteArray
     fun sha256(input: ByteArray): ByteArray
+    /** Plays a short remote sound (the notification chime preview). Hosts without audio ignore it. */
+    fun playSound(url: String) {}
 }
 
 /** Shows the provider's sign-in page (an in-app WebView on Android). */

@@ -173,6 +173,20 @@ class AuthManager(
         return once(session?.accessToken)
     }
 
+    /** Linked login providers (`GET /auth/v1/user` → `identities[].provider`, what the site's `getUserIdentities` reads). */
+    fun playSound(url: String) = platform.playSound(url)
+
+    suspend fun identities(): List<String> {
+        val token = accessToken() ?: return emptyList()
+        val r = http.get("$supabaseUrl/auth/v1/user") {
+            header("apikey", supabaseKey)
+            header(HttpHeaders.Authorization, "Bearer $token")
+        }
+        if (r.status.value !in 200..299) return emptyList()
+        val root = kotlinx.serialization.json.Json.parseToJsonElement(r.bodyAsText()) as? kotlinx.serialization.json.JsonObject ?: return emptyList()
+        return (root["identities"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { ((it as? kotlinx.serialization.json.JsonObject)?.get("provider") as? kotlinx.serialization.json.JsonPrimitive)?.content } ?: emptyList()
+    }
+
     fun signOut() {
         val s = session
         refreshJob?.cancel()
