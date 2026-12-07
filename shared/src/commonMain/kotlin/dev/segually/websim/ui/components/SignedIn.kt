@@ -344,3 +344,11 @@ fun TopChip(selected: Boolean, range: String, onPick: (String) -> Unit) {
         }
     }
 }
+
+/** Not on the site: dialogs fade and scale in (150ms, the site's easing) instead of appearing at once. */
+@Composable
+fun Modifier.popIn(): Modifier {
+    val t = remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { t.animateTo(1f, tween(150, easing = SiteEase)) }
+    return graphicsLayer { alpha = t.value; val sc = 0.95f + 0.05f * t.value; scaleX = sc; scaleY = sc }
+}

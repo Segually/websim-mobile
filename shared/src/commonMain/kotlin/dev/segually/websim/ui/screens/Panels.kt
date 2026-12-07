@@ -395,7 +395,8 @@ fun ProjectsPanel(services: AppServices, mobile: Boolean = false) {
                     Row(Modifier.height(32.dp).clip(RoundedCornerShape(2.8.dp)).background(segBg).padding(4.dp)) {
                         listOf("all" to "All", "liked" to "Liked", "posted" to "Posted").forEach { (key, label) ->
                             val on = filter == key
-                            Box(Modifier.height(24.dp).clip(RoundedCornerShape(0.8.dp)).then(if (on) Modifier.background(segOn) else Modifier).tapNoRipple { filter = key }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                            val segBgNow by androidx.compose.animation.animateColorAsState(if (on) segOn else Color.Transparent, androidx.compose.animation.core.tween(150, easing = dev.segually.websim.ui.components.SiteEase))
+                            Box(Modifier.height(24.dp).clip(RoundedCornerShape(0.8.dp)).background(segBgNow).tapNoRipple { filter = key }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
                                 BasicText(label, style = wsText(12f, 16f, 500, if (on) segOnText else segOff))
                             }
                         }

@@ -1,5 +1,6 @@
 package dev.segually.websim.ui.screens
 
+import dev.segually.websim.ui.components.popIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -96,7 +97,8 @@ private fun AppServices.toggleTab(t: String) { projectTab = if (projectTab == t)
 private fun ToolButton(label: String, icon: ImageVector, active: Boolean, badge: Int?, onClick: () -> Unit) {
     val dark = WsTheme.colors.dark
     val ink = if (active) (if (dark) Color.White.copy(alpha = 0.8f) else Color(0xFF111827)) else (if (dark) Color.White.copy(alpha = 0.7f) else Color(0xFF4B5563))
-    Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(16.dp)).background(if (active) (if (dark) Color(0xFF525252) else Color(0xFFD1D5DB)) else Color.Transparent).tapNoRipple(onClick), contentAlignment = Alignment.Center) {
+    val activeBg by androidx.compose.animation.animateColorAsState(if (active) (if (dark) Color(0xFF525252) else Color(0xFFD1D5DB)) else Color.Transparent, androidx.compose.animation.core.tween(200, easing = dev.segually.websim.ui.components.SiteEase))
+    Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(16.dp)).background(activeBg).tapNoRipple(onClick), contentAlignment = Alignment.Center) {
         LucideIcon(icon, 20.dp, ink)
         if (badge != null) Box(
             Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp).height(16.dp).widthIn16().clip(RoundedCornerShape(8.dp))
@@ -197,12 +199,14 @@ internal fun ProjectSidebarTab(tab: String, entry: ProjectEntry, services: AppSe
     val chat = remember(p.id) { BuilderChat(services.api, scope, BuilderInfo(p.id, version, "", null)) }
     LaunchedEffect(tab, p.id) { if (tab == "source") chat.sourceVersion = version }
     Box(modifier) {
+        androidx.compose.animation.Crossfade(tab, animationSpec = androidx.compose.animation.core.tween(150)) { tab ->
         when (tab) {
             "history" -> HistoryPane(chat, services) { services.projectTab = "source"; services.visitedTabs += "source" }
             "assets", "source" -> AssetsPane(chat, services)
             "settings" -> ProjectSettingsPane(chat, services) { services.openProject = null }
             "stats" -> ProjectStatsPane(p.id, p.stats.views, services)
             "build" -> BuildSidebar(p.id, version, services)
+        }
         }
     }
 }
@@ -212,7 +216,7 @@ internal fun ProjectSidebarTab(tab: String, entry: ProjectEntry, services: AppSe
 private fun ConfirmDialog(message: String, action: String, onCancel: () -> Unit, onConfirm: () -> Unit) {
     val c = WsTheme.colors
     androidx.compose.ui.window.Dialog(onDismissRequest = onCancel) {
-        Column(Modifier.width(360.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).padding(20.dp)) {
+        Column(Modifier.popIn().width(360.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).padding(20.dp)) {
             BasicText(message, style = wsText(15f, 22f, 400, c.text))
             Row(Modifier.padding(top = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 Box(Modifier.height(36.dp).clip(RoundedCornerShape(6.dp)).background(if (c.dark) Color(0xFF262626) else Color(0xFFF0F0F3)).tapNoRipple(onCancel).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) { BasicText("Cancel", style = wsText(14f, 20f, 500, c.text)) }

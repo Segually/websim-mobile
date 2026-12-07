@@ -1,5 +1,6 @@
 package dev.segually.websim.ui.screens
 
+import dev.segually.websim.ui.components.popIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -91,7 +92,7 @@ internal fun CommentMenu(comment: ApiComment, services: AppServices) {
     }
     if (reporting) Dialog(onDismissRequest = { reporting = false }) {
         val shape = RoundedCornerShape(12.dp)
-        Column(Modifier.width(320.dp).clip(shape).background(menuBg).padding(16.dp)) {
+        Column(Modifier.popIn().width(320.dp).clip(shape).background(menuBg).padding(16.dp)) {
             BasicText("Report Comment", style = wsText(18f, 24f, 700, c.titleStrong))
             BasicText("Please select a reason for reporting this comment.", modifier = Modifier.padding(top = 4.dp, bottom = 8.dp), style = wsText(14f, 20f, 400, c.muted))
             ReportReasons.forEach { (key, label) ->
@@ -121,7 +122,7 @@ internal fun ReportProjectDialog(project: dev.segually.websim.data.ApiProject, s
     var reason by remember { mutableStateOf<String?>(null) }
     val shape = RoundedCornerShape(12.dp)
     Dialog(onDismissRequest = onDismiss) {
-        Column(Modifier.width(450.dp).clip(shape).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).padding(24.dp)) {
+        Column(Modifier.popIn().width(450.dp).clip(shape).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).padding(24.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                 BasicText("Report ${project.title?.takeIf { it.isNotBlank() } ?: "Untitled"}", modifier = Modifier.weight(1f), style = wsText(18f, 24f, 700, c.titleStrong))
                 Box(Modifier.size(20.dp).tapNoRipple(onDismiss), contentAlignment = Alignment.Center) { LucideIcon(Lucide.X, 16.dp, c.text) }

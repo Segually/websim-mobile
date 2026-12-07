@@ -145,12 +145,12 @@ fun ProjectDatabasePane(projectId: String, title: String?, services: AppServices
                     BasicText("Couldn’t load the database", style = wsText(14f, 20f, 600, c.text))
                     BasicText(err, modifier = Modifier.padding(top = 4.dp), style = wsText(12f, 16f, 400, faint))
                 }
-                list == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { BasicText("Loading database…", style = wsText(14f, 20f, 400, faint)) }
+                list == null -> BasicText("Loading...", modifier = Modifier.padding(16.dp), style = wsText(16f, 24f, 400, c.text))
                 list.isEmpty() -> Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                     BasicText("No tables yet", style = wsText(14f, 20f, 600, c.text))
                     BasicText("When this project’s server.js creates tables, they’ll show up here.", modifier = Modifier.padding(top = 4.dp), style = wsText(12f, 16f, 400, faint))
                 }
-                r == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { BasicText("Loading database…", style = wsText(14f, 20f, 400, faint)) }
+                r == null -> BasicText("Loading...", modifier = Modifier.padding(16.dp), style = wsText(16f, 24f, 400, c.text))
                 else -> {
                     val cols = (if (r.columns.isNotEmpty()) r.columns else r.rows.firstOrNull()?.keys?.toList() ?: emptyList()).filter { it != ROWID }
                     val shown = if (query.isBlank()) r.rows else r.rows.filter { row -> cols.any { cellText(row[it]).lowercase().contains(query.lowercase()) } }

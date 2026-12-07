@@ -1,5 +1,6 @@
 package dev.segually.websim.ui.screens
 
+import dev.segually.websim.ui.components.popIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -439,7 +440,7 @@ private fun FollowListDialog(state: ProfileState, kind: String) {
     val bg = if (c.dark) Color(0xFF1B1B1D) else Color.White
     androidx.compose.ui.window.Dialog(onDismissRequest = { state.list = null }) {
         val shape = RoundedCornerShape(12.dp)
-        Column(Modifier.width(340.dp).heightIn(max = 520.dp).clip(shape).background(bg).padding(16.dp)) {
+        Column(Modifier.popIn().width(340.dp).heightIn(max = 520.dp).clip(shape).background(bg).padding(16.dp)) {
             BasicText(if (kind == "followers") "Followers" else "Following", modifier = Modifier.padding(bottom = 8.dp), style = wsText(18f, 24f, 700, c.titleStrong))
             val list = users?.filter { !it.username.isNullOrBlank() }
             when {

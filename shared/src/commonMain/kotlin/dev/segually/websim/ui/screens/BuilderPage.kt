@@ -1,6 +1,8 @@
 package dev.segually.websim.ui.screens
 
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.decodeToImageBitmap
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,6 +51,10 @@ import com.composables.icons.lucide.Hammer
 import com.composables.icons.lucide.History
 import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.LayoutGrid
+import com.composables.icons.lucide.ChevronUp
+import com.composables.icons.lucide.Search
+import com.composables.icons.lucide.Folder
+import com.composables.icons.lucide.List
 import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.MessageSquare
 import com.composables.icons.lucide.Monitor
@@ -95,7 +101,8 @@ fun BuilderPage(info: BuilderInfo, services: AppServices, landscape: Boolean, to
         if (!landscape) Row(Modifier.fillMaxWidth().height(56.dp).border(1.dp, if (c.dark) Color(0xFF262626) else Color(0xFFE5E7EB)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
             val ink = if (c.dark) Color(0xFFD4D4D8) else Color(0xFF4B5563)
             @Composable fun Tab(on: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
-                Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(if (on) (if (c.dark) Color(0xFF3F3F46) else Color(0xFFD4D4D8)) else Color.Transparent).tapNoRipple(onClick), contentAlignment = Alignment.Center) { content() }
+                val tabBg by androidx.compose.animation.animateColorAsState(if (on) (if (c.dark) Color(0xFF3F3F46) else Color(0xFFD4D4D8)) else Color.Transparent, tween(150, easing = dev.segually.websim.ui.components.SiteEase))
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(tabBg).tapNoRipple(onClick), contentAlignment = Alignment.Center) { content() }
             }
             Tab(false, onClose) { LucideIcon(Lucide.ArrowLeft, 20.dp, ink) }
             Tab(tab == "preview", { tab = "preview" }) { LucideIcon(Lucide.Monitor, 20.dp, ink) }
@@ -216,10 +223,17 @@ private fun ChatPane(chat: BuilderChat, services: AppServices) {
                             }
                         }
                         is ChatMsg.Agent -> BasicText(m.text, style = wsText(15f, 24f, 400, c.text))
-                        is ChatMsg.Tool -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(if (c.dark) Color(0x6627272A) else Color(0x66F4F4F5)).border(1.dp, line, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            LucideIcon(Lucide.SquareTerminal, 14.dp, grey)
-                            BasicText(m.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), style = wsText(12f, 16f, 400, grey).copy(fontFamily = FontFamily.Monospace))
-                            if (m.status != "completed") BasicText("…", style = wsText(12f, 16f, 400, grey))
+                        is ChatMsg.Tool -> {
+                            var open by remember(m.id) { mutableStateOf(false) }
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(if (c.dark) Color(0x6627272A) else Color(0x66F4F4F5)).border(1.dp, line, RoundedCornerShape(6.dp)).then(if (m.detail.isNotEmpty()) Modifier.tapNoRipple { open = !open } else Modifier).padding(horizontal = 8.dp, vertical = 6.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    LucideIcon(Lucide.SquareTerminal, 14.dp, grey)
+                                    BasicText(m.title, maxLines = if (open) 6 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), style = wsText(12f, 16f, 400, grey).copy(fontFamily = FontFamily.Monospace))
+                                    if (m.status != "completed") BasicText("…", style = wsText(12f, 16f, 400, grey))
+                                    if (m.detail.isNotEmpty()) LucideIcon(if (open) Lucide.ChevronUp else Lucide.ChevronDown, 14.dp, grey)
+                                }
+                                if (open) BasicText(m.detail, modifier = Modifier.padding(top = 6.dp), style = wsText(11f, 16f, 400, c.text).copy(fontFamily = FontFamily.Monospace))
+                            }
                         }
                         is ChatMsg.Usage -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                             BasicText("Websim Agent · ${m.credits}", style = wsText(12f, 16f, 400, grey))
@@ -474,13 +488,74 @@ internal fun AssetsPane(chat: BuilderChat, services: AppServices) {
         }
         return
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
-        BasicText("Project Assets (${files?.size ?: "…"})", modifier = Modifier.padding(vertical = 12.dp), style = wsText(16f, 24f, 600, c.titleStrong))
-        val list = files.orEmpty()
-        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Fixed(3), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(list.size) { i ->
-                val path = list[i]
-                val ext = path.substringAfterLast('.', "").lowercase()
+    // site: the panel renders its lazy-load fallback, a bare `Loading...` with p-4, until it has content
+    if (entries == null) { BasicText("Loading...", modifier = Modifier.padding(16.dp), style = wsText(16f, 24f, 400, c.text)); return }
+    var query by remember { mutableStateOf("") }
+    var folder by remember { mutableStateOf<String?>(null) }
+    var gridView by remember { mutableStateOf(true) }
+    val all = files.orEmpty()
+    val q = query.trim().lowercase()
+    val scoped = all.filter { (folder == null || it.startsWith("$folder/")) && (q.isEmpty() || it.lowercase().contains(q)) }
+    val inFolder = scoped.map { if (folder == null) it else it.removePrefix("$folder/") }
+    val dirs = inFolder.filter { '/' in it }.map { it.substringBefore('/') }.distinct().sorted()
+    val here = inFolder.filter { '/' !in it }
+    val border = if (c.dark) Color(0xFF525252) else Color(0xFFD1D5DB)
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // site: `h2.text-base.font-semibold` "Project Assets (N)"
+            BasicText("Project Assets" + if (all.isNotEmpty()) " (${all.size})" else "", style = wsText(16f, 24f, 600, c.text))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f).height(34.dp).clip(CircleShape).border(1.dp, border, CircleShape).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LucideIcon(Lucide.Search, 14.dp, Color(0xFF9CA3AF))
+                        Box(Modifier.weight(1f)) {
+                            if (query.isEmpty()) BasicText("Filter files", style = wsText(14f, 20f, 400, Color(0xFF9CA3AF)))
+                            BasicTextField(query, { query = it }, singleLine = true, textStyle = wsText(14f, 20f, 400, c.text), cursorBrush = SolidColor(c.text), modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+                Row(Modifier.clip(CircleShape).border(1.dp, border, CircleShape).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(true to Lucide.LayoutGrid, false to Lucide.List).forEach { (g, icon) ->
+                        val on = gridView == g
+                        Box(Modifier.size(28.dp).clip(CircleShape).background(if (on) (if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB)) else Color.Transparent).tapNoRipple { gridView = g }, contentAlignment = Alignment.Center) {
+                            LucideIcon(icon, 16.dp, if (on) c.text else grey)
+                        }
+                    }
+                }
+            }
+            if (folder != null) BasicText("← ${folder}/", modifier = Modifier.tapNoRipple { folder = null }.padding(vertical = 4.dp), style = wsText(14f, 20f, 500, Color(0xFF3B82F6)))
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(if (c.dark) Color(0xFF262626) else Color(0xFFE5E7EB)))
+        if (q.isNotEmpty() && dirs.isEmpty() && here.isEmpty()) {
+            BasicText("No files match “$query”.", modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp), style = wsText(14f, 20f, 400, grey).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
+        }
+        // site: grid-cols-[repeat(auto-fill,minmax(100px,1fr))] gap-2, 100×100 tiles
+        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+            androidx.compose.foundation.lazy.grid.GridCells.Adaptive(if (gridView) 100.dp else 4000.dp), Modifier.fillMaxSize(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(if (gridView) 8.dp else 4.dp),
+        ) {
+            items(dirs.size) { i ->
+                val d = dirs[i]
+                val count = inFolder.count { it.startsWith("$d/") }
+                val amber = if (c.dark) Color(0xFFFBBF24) else Color(0xFFF59E0B)
+                val box = Color(if (c.dark) 0x33783F04 else 0xFFFFFBEB)
+                val edge = if (c.dark) Color(0x99924000) else Color(0xFFFCD34D)
+                val open = { folder = if (folder == null) d else "$folder/$d" }
+                if (gridView) Column(Modifier.tapNoRipple { open() }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.size(100.dp).clip(RoundedCornerShape(12.dp)).background(box).border(2.dp, edge, RoundedCornerShape(12.dp)).padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+                        LucideIcon(Lucide.Folder, 24.dp, amber)
+                        BasicText(d, maxLines = 2, overflow = TextOverflow.Ellipsis, style = wsText(14f, 18f, 500, if (c.dark) Color(0xFFFCD34D) else Color(0xFFB45309)).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
+                    }
+                    BasicText("$count file${if (count == 1) "" else "s"}", modifier = Modifier.padding(top = 4.dp), style = wsText(12f, 16f, 400, grey))
+                } else Row(Modifier.fillMaxWidth().tapNoRipple { open() }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(4.dp)).background(box).border(1.dp, edge, RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) { LucideIcon(Lucide.Folder, 20.dp, amber) }
+                    Column { BasicText("$d/", style = wsText(14f, 20f, 500, c.text)); BasicText("$count file${if (count == 1) "" else "s"}", style = wsText(10f, 14f, 400, grey)) }
+                }
+            }
+            items(here.size) { i ->
+                val name = here[i]
+                val path = if (folder == null) name else "$folder/$name"
+                val ext = name.substringAfterLast('.', "").lowercase()
                 // Tile tints are the site's `ProjectAssetSquare` map: <colour>-100 in light, <colour>-900/20 in dark.
                 val tone = when (ext) {
                     "js", "jsx", "mjs" -> Tone(0xFFFEF9C3, 0x33713F12, 0xFFA16207, 0xFFFDE047)
@@ -494,9 +569,13 @@ internal fun AssetsPane(chat: BuilderChat, services: AppServices) {
                 }
                 val tile = Color(if (c.dark) tone.darkBg else tone.lightBg); val ink = Color(if (c.dark) tone.darkInk else tone.lightInk)
                 val mark = when (ext) { "js", "mjs" -> "JS"; "html" -> "</>"; "css" -> "#"; "json" -> "{}"; else -> ext.uppercase().take(4) }
-                Column(Modifier.tapNoRipple { entries?.firstOrNull { it.first == path }?.let { viewing = it } }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(tile), contentAlignment = Alignment.Center) { BasicText(mark, style = wsText(22f, 28f, 700, ink)) }
-                    BasicText(path, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp), style = wsText(12f, 16f, 400, grey))
+                val open = { entries?.firstOrNull { it.first == path }?.let { viewing = it }; Unit }
+                if (gridView) Column(Modifier.tapNoRipple { open() }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(100.dp).clip(RoundedCornerShape(12.dp)).background(tile), contentAlignment = Alignment.Center) { BasicText(mark, style = wsText(22f, 28f, 700, ink)) }
+                    BasicText(name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp).widthIn(max = 100.dp), style = wsText(12f, 16f, 400, grey))
+                } else Row(Modifier.fillMaxWidth().tapNoRipple { open() }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(40.dp).clip(RoundedCornerShape(4.dp)).background(tile), contentAlignment = Alignment.Center) { BasicText(mark, style = wsText(12f, 16f, 700, ink)) }
+                    BasicText(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(14f, 20f, 500, c.text))
                 }
             }
         }

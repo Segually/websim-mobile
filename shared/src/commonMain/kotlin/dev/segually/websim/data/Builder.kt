@@ -37,7 +37,7 @@ sealed interface ChatMsg {
     class Attached(val name: String, val image: ByteArray?)
     data class User(val text: String, val files: List<Attached> = emptyList()) : ChatMsg
     data class Agent(val text: String) : ChatMsg
-    data class Tool(val id: String, val title: String, val status: String) : ChatMsg
+    data class Tool(val id: String, val title: String, val status: String, val detail: String = "") : ChatMsg
     data class Usage(val credits: Int) : ChatMsg
     data class Notice(val text: String) : ChatMsg
 }
@@ -195,11 +195,25 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
                 val old = messages.getOrNull(i) as? ChatMsg.Tool
                 val title = u["title"].str() ?: old?.title ?: "Working"
                 val status = u["status"].str() ?: old?.status ?: "pending"
-                val tool = ChatMsg.Tool(id, title, status)
+                val detail = toolDetail(u).ifEmpty { old?.detail ?: "" }
+                val tool = ChatMsg.Tool(id, title, status, detail)
                 if (i >= 0) messages[i] = tool else messages += tool
             }
         }
     }
+
+    /** What the agent actually did, from the ACP tool-call fields: text content, diffs (path + new text), and the raw input/output. */
+    private fun toolDetail(u: JsonObject): String = buildString {
+        (u["content"] as? JsonArray)?.forEach { item ->
+            val o = item as? JsonObject ?: return@forEach
+            when (o["type"].str()) {
+                "content" -> o["content"]?.jsonObject?.get("text").str()?.let { appendLine(it) }
+                "diff" -> { o["path"].str()?.let { appendLine(it) }; o["newText"].str()?.let { appendLine(it) } }
+            }
+        }
+        if (isEmpty()) u["rawInput"]?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.let { appendLine(it.toString()) }
+        u["rawOutput"]?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.let { appendLine(it.toString()) }
+    }.trim().take(6000)
 
     private fun JsonElement?.str(): String? = (this as? JsonPrimitive)?.contentOrNull
     private fun randomId(): String = List(4) { kotlin.random.Random.nextInt(0, 65536).toString(16).padStart(4, '0') }.joinToString("-")

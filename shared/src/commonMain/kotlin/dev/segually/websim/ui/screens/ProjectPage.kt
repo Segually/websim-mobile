@@ -117,7 +117,7 @@ internal class CommentThread(private val services: AppServices, private val proj
 
     private var cursor: String? = null
     var hasMore by mutableStateOf(false)
-    private var loading = false
+    var loading by mutableStateOf(false); private set
 
     suspend fun load() = more()
 
@@ -213,7 +213,8 @@ fun ProjectPage(entry: ProjectEntry, services: AppServices, landscape: Boolean, 
 @Composable
 internal fun PlayerThumb(entry: ProjectEntry, services: AppServices, modifier: Modifier, scale: ContentScale) {
     val image = rememberImage(services.images, entry.thumbnailSource?.let { services.images.thumbnailUrl(it) })
-    Box(modifier.background(Color(0xFFDDDDDD))) {
+    // site: the preview backdrop is bg-gray-100 / dark:bg-neutral-900
+    Box(modifier.background(if (WsTheme.colors.dark) Color(0xFF171717) else Color(0xFFF3F4F6))) {
         if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = scale, alignment = Alignment.Center)
     }
 }
@@ -352,7 +353,12 @@ internal fun CommentsList(thread: CommentThread, comments: List<ApiComment>?, se
         if (comments == null) item { BasicText("Loading…", modifier = Modifier.padding(16.dp), style = wsText(14f, 20f, 400, c.muted)) }
         else {
             items(comments, key = { it.id }) { CommentRow(it, thread, services, sidePad) }
-            if (thread.hasMore) item(key = "more") { androidx.compose.runtime.LaunchedEffect(comments.size) { thread.more() } ; Spacer(Modifier.height(24.dp)) }
+            if (thread.hasMore) item(key = "more") {
+                androidx.compose.runtime.LaunchedEffect(comments.size) { thread.more() }
+                // site: the "Show more comments" button reads "Loading…" while the next page is fetched
+                if (thread.loading) BasicText("Loading…", modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = wsText(14f, 20f, 400, c.muted))
+                Spacer(Modifier.height(24.dp))
+            }
         }
     }
 }
