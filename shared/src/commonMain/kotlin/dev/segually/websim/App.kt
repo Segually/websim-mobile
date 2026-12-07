@@ -159,6 +159,12 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
             }
         }
 
+        // Toasts sit above every page, so one raised from a project, the builder or a dialog is never hidden under it.
+        if (account != null) {
+            if (landscape) dev.segually.websim.ui.screens.ToastHost(services, mobile = false, rightOffset = 60.dp + insets.calculateRightPadding(dir), modifier = Modifier.align(androidx.compose.ui.Alignment.BottomEnd))
+            else dev.segually.websim.ui.screens.ToastHost(services, mobile = true, rightOffset = 0.dp, modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(bottom = 56.dp + insets.calculateBottomPadding()))
+        }
+
         val signedOut = state as? AuthState.SignedOut
         LoginDialog(
             visible = showLogin,

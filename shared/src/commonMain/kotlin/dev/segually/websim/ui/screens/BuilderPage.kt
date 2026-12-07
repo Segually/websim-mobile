@@ -64,6 +64,7 @@ import dev.segually.websim.theme.wsText
 import dev.segually.websim.ui.LucideIcon
 import dev.segually.websim.ui.WsIcons
 import dev.segually.websim.ui.components.tapNoRipple
+import dev.segually.websim.ui.components.enterToSubmit
 
 /**
  * The site's project editor, reached from Create, Remix and Edit: the Build chat talking to the agent over the
@@ -254,7 +255,7 @@ private fun ChatComposer(chat: BuilderChat, services: AppServices) {
     Column(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF171717) else Color.White).border(1.dp, line, RoundedCornerShape(12.dp))) {
         Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp, vertical = 12.dp)) {
             if (draft.isEmpty()) BasicText(if (chat.messages.any { it is ChatMsg.Tool }) "What would you like to change?" else "What would you like to build?", style = wsText(16f, 24f, 400, c.placeholder))
-            BasicTextField(draft, { draft = it }, textStyle = wsText(16f, 24f, 400, c.text), cursorBrush = SolidColor(c.text), modifier = Modifier.fillMaxSize())
+            BasicTextField(draft, { draft = it }, textStyle = wsText(16f, 24f, 400, c.text), cursorBrush = SolidColor(c.text), modifier = Modifier.fillMaxSize().enterToSubmit { send() })
         }
         if (files.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             files.forEachIndexed { i, f ->

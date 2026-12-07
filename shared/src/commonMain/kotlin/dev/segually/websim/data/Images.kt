@@ -98,8 +98,18 @@ class ImageLoader(private val auth: AuthManager, private val maxEntries: Int = 1
     private companion object { const val MAX_ENCODED = 48L * 1024 * 1024 }
 }
 
+/** Bitmaps already shown, read synchronously on the UI thread: a list item that scrolls back in has its image on its first frame instead of blinking blank. */
+private val shown = LinkedHashMap<String, ImageBitmap>()
+private const val SHOWN_MAX = 240
+
 @Composable
 fun rememberImage(loader: ImageLoader, url: String?): ImageBitmap? {
-    val v by produceState<ImageBitmap?>(null, url) { value = if (url == null) null else loader.load(url) }
+    val v by produceState<ImageBitmap?>(url?.let { shown[it] }, url) {
+        if (url == null) { value = null; return@produceState }
+        shown[url]?.let { value = it; return@produceState }
+        val bmp = loader.load(url)
+        if (bmp != null) { shown[url] = bmp; while (shown.size > SHOWN_MAX) shown.remove(shown.keys.first()) }
+        value = bmp
+    }
     return v
 }

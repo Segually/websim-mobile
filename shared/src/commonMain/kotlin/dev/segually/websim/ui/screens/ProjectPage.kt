@@ -100,6 +100,9 @@ private class LikeState(private val services: AppServices, private val entry: Pr
 internal class CommentThread(private val services: AppServices, private val projectId: String, private val source: String = "project") {
     var items by mutableStateOf<List<ApiComment>?>(null)
     val replies = mutableStateMapOf<String, List<ApiComment>>()
+    /** Comments whose replies are open (the site's `repliesExpanded`); [replies] is the fetched cache behind them. */
+    val expanded = androidx.compose.runtime.mutableStateListOf<String>()
+    private val bg = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
     var posting by mutableStateOf(false)
     /** The project creator's user id, for the "Creator" badge. */
     var creatorId: String? = null
@@ -108,7 +111,7 @@ internal class CommentThread(private val services: AppServices, private val proj
 
     suspend fun changeSort(next: String) {
         if (next == sort) return
-        sort = next; items = null; cursor = null; hasMore = false; replies.clear(); loading = false
+        sort = next; items = null; cursor = null; hasMore = false; replies.clear(); expanded.clear(); loading = false
         more()
     }
 
@@ -124,25 +127,33 @@ internal class CommentThread(private val services: AppServices, private val proj
         val r = runCatching { services.api.comments(projectId, cursor, sort) }.getOrNull()
         if (r != null) { r.items.forEach { c -> services.images.prefetch(c.author?.avatarUrl?.let { services.images.avatarUrl(it) }) }; items = items.orEmpty() + r.items.filter { n -> items.orEmpty().none { it.id == n.id } }; cursor = r.next; hasMore = r.next != null }
         else if (items == null) items = emptyList()
+        r?.let { prefetchReplies(it.items) }
         loading = false
     }
 
+    /** Replies of every listed comment are fetched right away, in parallel, so opening them later shows them at once. */
+    private fun prefetchReplies(list: List<ApiComment>) = list.filter { it.replyCount > 0 && replies[it.id] == null }.forEach { c ->
+        bg.launch { runCatching { services.api.replies(projectId, c.id) }.onSuccess { if (replies[c.id] == null) replies[c.id] = it } }
+    }
+
     suspend fun showReplies(id: String) {
-        runCatching { services.api.replies(projectId, id) }.onSuccess { replies[id] = it }.onFailure { services.showToast("Couldn't load replies") }
+        if (id in expanded) { expanded.remove(id); return }
+        if (replies[id] == null) runCatching { services.api.replies(projectId, id) }.onSuccess { replies[id] = it }.onFailure { services.showToast("Couldn't load replies"); return }
+        expanded.add(id)
     }
 
     var version: Int = 1
     var tipTarget: String = "the project creator"
     /** What the composer needs for uploads and tips; replies tip the comment's author. */
-    fun extras(services: AppServices, replyTo: ApiComment? = null, poll: Boolean = replyTo == null): ComposerExtras? =
-        if (source != "project") null else ComposerExtras(projectId, version, replyTo?.author?.username?.let { "@$it" } ?: tipTarget, poll, services)
+    fun extras(services: AppServices, replyTo: ApiComment? = null, poll: Boolean = replyTo == null, tip: Boolean = true): ComposerExtras? =
+        if (source != "project") null else ComposerExtras(projectId, version, replyTo?.author?.username?.let { "@$it" } ?: tipTarget, poll, services, showTip = tip)
 
     suspend fun post(text: String, parentId: String? = null, credits: Int = 0, poll: dev.segually.websim.data.WebsimApi.PollDraft? = null): Boolean {
         if (services.userId == null) { services.showToast("Log in to comment"); return false }
         posting = true
         val ok = runCatching { services.api.postComment(projectId, text.trim(), parentId, parentId, source, credits.takeIf { it >= 10 }, poll) }.onSuccess { c ->
             if (parentId == null) items = listOf(c) + items.orEmpty()
-            else { replies[parentId] = replies[parentId].orEmpty() + c; items = items?.map { if (it.id == parentId) it.copy(replyCount = it.replyCount + 1) else it } }
+            else { replies[parentId] = replies[parentId].orEmpty() + c; if (parentId !in expanded) expanded.add(parentId); items = items?.map { if (it.id == parentId) it.copy(replyCount = it.replyCount + 1) else it } }
         }.onFailure { services.showToast("Couldn't post comment") }.isSuccess
         posting = false
         return ok
@@ -352,6 +363,8 @@ internal fun CommentRow(comment: ApiComment, thread: CommentThread, services: Ap
     var replying by remember { mutableStateOf(false) }
     val c = WsTheme.colors
     if (comment.id in services.deletedComments) return
+    // The site posts every reply under the top-level comment (`onReply:(c,t)=>U(c,$.id,t)`), prefilling `@name ` when answering a reply.
+    val rootId = comment.parentCommentId ?: comment.id
     val tip = comment.tip
     val anyPoll = comment.poll
     val pollCard = anyPoll?.takeIf { it.v2 }
@@ -373,14 +386,16 @@ internal fun CommentRow(comment: ApiComment, thread: CommentThread, services: Ap
             else if (anyPoll != null) LegacyPollCard(anyPoll, comment, services) { e -> scope.launch { thread.toggle(comment, e) } }
             Reactions(comment, services) { e -> scope.launch { thread.toggle(comment, e) } }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.height(24.dp).tapNoRipple { replying = !replying }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { BasicText("Reply", style = wsText(12f, 16f, 500, tone(WsTheme.colors.dark))) }
-                if (!nested && comment.replyCount > 0 && thread.replies[comment.id] == null) Row(Modifier.height(24.dp).tapNoRipple { scope.launch { thread.showReplies(comment.id) } }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    LucideIcon(Lucide.ChevronDown, 16.dp, replyLink(WsTheme.colors.dark))
-                    BasicText(if (comment.replyCount == 1) "Show 1 reply" else "Show all ${comment.replyCount} replies", style = wsText(12f, 16f, 400, replyLink(WsTheme.colors.dark)))
+                if (services.userId != null && comment.author != null) Box(Modifier.height(24.dp).tapNoRipple { replying = !replying; if (replying && !nested && comment.replyCount > 0 && comment.id !in thread.expanded) scope.launch { thread.showReplies(comment.id) } }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { BasicText("Reply", style = wsText(12f, 16f, 500, tone(WsTheme.colors.dark))) }
+                if (!nested && comment.replyCount > 0) Row(Modifier.height(24.dp).tapNoRipple { scope.launch { thread.showReplies(comment.id) } }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val open = comment.id in thread.expanded
+                    LucideIcon(if (open) Lucide.ChevronUp else Lucide.ChevronDown, 16.dp, replyLink(WsTheme.colors.dark))
+                    // The site's labels: "Collapse replies" / "Show all N replies" (N > 2) / "N reply|replies".
+                    BasicText(if (open) "Collapse replies" else if (comment.replyCount > 2) "Show all ${comment.replyCount} replies" else "${comment.replyCount} ${if (comment.replyCount == 1) "reply" else "replies"}", style = wsText(12f, 16f, 400, replyLink(WsTheme.colors.dark)))
                 }
             }
-            if (replying) CommentComposer("Add a reply...", if (WsTheme.colors.dark) Color(0xFF404040) else Color(0xFFE5E7EB), thread.posting, { thread.post(it, comment.id) }, label = "Reply", extras = thread.extras(services, comment, poll = false), submitFull = { t, credits, _ -> thread.post(t, comment.id, credits) }) { replying = false }
-            if (!nested) thread.replies[comment.id]?.forEach { r -> CommentRow(r, thread, services, 0.dp, nested = true) }
+            if (replying) CommentComposer("Add a reply...", if (WsTheme.colors.dark) Color(0xFF404040) else Color(0xFFE5E7EB), thread.posting, { thread.post(it, rootId) }, label = "Reply", extras = thread.extras(services, comment, poll = false, tip = !nested), submitFull = { t, credits, _ -> thread.post(t, rootId, credits) }, initialText = if (comment.parentCommentId != null || nested) "@${comment.author?.username ?: ""} " else "", autoFocus = true) { replying = false }
+            if (!nested && comment.id in thread.expanded) thread.replies[comment.id]?.forEach { r -> CommentRow(r, thread, services, 0.dp, nested = true) }
         }
     }
 }

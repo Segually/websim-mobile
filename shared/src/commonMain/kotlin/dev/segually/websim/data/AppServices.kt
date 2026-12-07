@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 /** The pieces the screens share: API access, the image cache and the notification count. */
 class AppServices(val api: WebsimApi, val images: ImageLoader) {
     var unread by mutableIntStateOf(0)
-        private set
+
 
     var toast by mutableStateOf<String?>(null)
         private set

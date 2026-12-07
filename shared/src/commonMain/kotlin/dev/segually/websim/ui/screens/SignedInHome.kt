@@ -149,7 +149,7 @@ fun SignedInDesktop(
     Box(Modifier.fillMaxSize().background(c.page)) {
         Row(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.weight(1f).fillMaxHeight().padding(start = startInset, top = topInset), state = listState) {
-                item {
+                item { Column(Modifier.fillMaxWidth()) {
                     Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.TopCenter) {
                         Column(Modifier.widthIn(max = 1280.dp).fillMaxWidth()) {
                             // Header
@@ -159,18 +159,27 @@ fun SignedInDesktop(
                                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                                         SearchPill(Modifier.widthIn(max = searchMax).fillMaxWidth(), value = home.query, onValueChange = home::typed)
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Image(painterResource(Res.drawable.reddit_icon), null, Modifier.size(20.dp))
-                                        Image(painterResource(Res.drawable.twitter_icon), null, Modifier.size(20.dp))
-                                        Image(painterResource(Res.drawable.discord_icon), null, Modifier.width(20.dp).height(15.dp))
-                                        BasicText("|", style = wsText(16f, 24f, 400, c.placeholder))
-                                        BasicText("Blog", style = wsText(14f, 20f, 400, s.blog))
+                                    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        // The site's header links (target=_blank): each opens in the system browser. Padding makes the tap area bigger than the glyph.
+                                        Box(Modifier.tapNoRipple { uri.openUri("https://www.reddit.com/r/websim") }.padding(4.dp)) { Image(painterResource(Res.drawable.reddit_icon), null, Modifier.size(20.dp)) }
+                                        Box(Modifier.tapNoRipple { uri.openUri("https://twitter.com/websim_ai") }.padding(4.dp)) { Image(painterResource(Res.drawable.twitter_icon), null, Modifier.size(20.dp)) }
+                                        Box(Modifier.tapNoRipple { uri.openUri("https://discord.gg/E45DduwuG7") }.padding(4.dp), contentAlignment = Alignment.Center) { Image(painterResource(Res.drawable.discord_icon), null, Modifier.width(20.dp).height(15.dp)) }
+                                        BasicText("|", modifier = Modifier.padding(horizontal = 4.dp), style = wsText(16f, 24f, 400, c.placeholder))
+                                        // Blog: light mode turns blue-500 on hover (the site's dark mode has no hover change).
+                                        val blogHover = dev.segually.websim.ui.components.rememberSiteHover()
+                                        BasicText("Blog", modifier = Modifier.siteHover(blogHover).tapNoRipple { uri.openUri("https://websim.com/blog") }.padding(horizontal = 4.dp, vertical = 6.dp), style = wsText(14f, 20f, 400, if (c.dark) s.blog else blogHover.color(s.blog, Color(0xFF3B82F6))))
                                         Spacer(Modifier.width(0.dp))
                                         CreateButton(onClick = { postScope.launch { services.startBuilder() } })
                                     }
                                 }
                             }
-                            Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
+                        }
+                    }
+                    // site: the header's bottom border runs the full width of the page column, outside the 1280px box
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(1.dp).background(c.divider))
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.TopCenter) {
+                        Column(Modifier.widthIn(max = 1280.dp).fillMaxWidth()) {
                             Spacer(Modifier.height(12.dp))
                             Box(Modifier.padding(horizontal = 8.dp)) { SegmentedControl(tab, { tab = it }, desktop = true) }
                             if (tab == 0) Spacer(Modifier.height(16.dp))
@@ -182,7 +191,7 @@ fun SignedInDesktop(
                             }
                         }
                     }
-                }
+                } }
                 if (tab == 1) feedPostItems(posts, services, mobile = false, account = account, sidePad = maxOf(16.dp, (mainWidth - startInset - 744.dp) / 2))
                 else items(home.feed.items.chunked(columns), key = { row -> row.first().project!!.id }) { row ->
                     Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.TopCenter) {
@@ -196,12 +205,17 @@ fun SignedInDesktop(
                 }
                 if (tab == 0) item { FeedFooter(home.feed, home.searching, onRetry = home::retry) }
             }
-            if (panel != null) PanelFrame(Modifier.padding(top = topInset)) {
-                when (panel) {
-                    PanelKind.Notifications -> NotificationsPanel(services, onClose = { panel = null })
-                    PanelKind.Likes -> LikesPanel(services)
-                    PanelKind.Projects -> ProjectsPanel(services)
-                    null -> {}
+            androidx.compose.animation.AnimatedVisibility(
+                visible = panel != null,
+                enter = androidx.compose.animation.expandHorizontally(tween(200, easing = dev.segually.websim.ui.components.SiteEase), expandFrom = Alignment.Start) + androidx.compose.animation.fadeIn(tween(200)),
+                exit = androidx.compose.animation.shrinkHorizontally(tween(200, easing = dev.segually.websim.ui.components.SiteEase), shrinkTowards = Alignment.Start) + androidx.compose.animation.fadeOut(tween(150)),
+            ) {
+                PanelFrame(Modifier.padding(top = topInset)) {
+                    when (lastPanel) {
+                        PanelKind.Notifications -> NotificationsPanel(services, onClose = { panel = null })
+                        PanelKind.Likes -> LikesPanel(services)
+                        PanelKind.Projects -> ProjectsPanel(services)
+                    }
                 }
             }
             // Rail
@@ -235,7 +249,8 @@ fun SignedInDesktop(
             }
         }
 
-        if (menuOpen) {
+        androidx.compose.animation.AnimatedVisibility(menuOpen, Modifier.fillMaxSize(), enter = androidx.compose.animation.fadeIn(tween(150)) + androidx.compose.animation.scaleIn(tween(150, easing = dev.segually.websim.ui.components.SiteEase), initialScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)), exit = androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.scaleOut(tween(120), targetScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f))) {
+   Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().tapNoRipple { menuOpen = false })
             ProfileMenu(
                 account.username, account.avatar, mobile = false,
@@ -247,8 +262,8 @@ fun SignedInDesktop(
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = railWidth + endInset + 1.5.dp, bottom = 10.dp + bottomInset),
             )
         }
+        }
         if (feedbackOpen) FeedbackDialog(services, mobile = false, onDismiss = { feedbackOpen = false })
-        ToastHost(services, mobile = false, rightOffset = railWidth + endInset, modifier = Modifier.align(Alignment.BottomEnd))
     }
 }
 
@@ -304,11 +319,12 @@ fun SignedInMobile(
                         if (searchOpen) {
                             MobileSearchBar(home.query, home::typed, onCancel = { searchOpen = false; home.typed("") })
                         } else {
-                            Row(Modifier.fillMaxWidth().height(52.2.dp).padding(start = 14.dp, end = 12.dp, top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Wordmark(24f, 36f, 0.1f, c.headerWordmark)
-                                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { SegmentedControl(tab, { tab = it }, desktop = false) }
+                            // site: the Home/Feed pill is centred on the screen, not between the wordmark and the search button
+                            Box(Modifier.fillMaxWidth().height(52.2.dp).padding(start = 14.dp, end = 12.dp, top = 5.dp)) {
+                                Box(Modifier.align(Alignment.CenterStart)) { Wordmark(24f, 36f, 0.1f, c.headerWordmark) }
+                                Box(Modifier.align(Alignment.Center)) { SegmentedControl(tab, { tab = it }, desktop = false) }
                                 Box(
-                                    Modifier.size(36.dp).clip(CircleShape).background(c.searchBg).border(1.dp, c.searchBorder, CircleShape).tapNoRipple { searchOpen = true },
+                                    Modifier.align(Alignment.CenterEnd).size(36.dp).clip(CircleShape).background(c.searchBg).border(1.dp, c.searchBorder, CircleShape).tapNoRipple { searchOpen = true },
                                     contentAlignment = Alignment.Center,
                                 ) { LucideIcon(Lucide.Search, 16.dp, c.muted) }
                             }
@@ -328,7 +344,7 @@ fun SignedInMobile(
                         row.forEach { e ->
                             Column(Modifier.weight(1f)) {
                                 ProjectCardThumb(e, services.images, Modifier.tapNoRipple { services.openProject = e }.fillMaxWidth().aspectRatio(4 / 3f))
-                                RealCaption(e, services.images, compact = true)
+                                RealCaption(e, services.images, compact = true, modifier = Modifier.tapNoRipple { services.openProject = e })
                             }
                         }
                         if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -351,7 +367,8 @@ fun SignedInMobile(
                 Spacer(Modifier.height(bottomInset))
             }
         }
-        if (menuOpen) {
+        androidx.compose.animation.AnimatedVisibility(menuOpen, Modifier.fillMaxSize(), enter = androidx.compose.animation.fadeIn(tween(150)) + androidx.compose.animation.scaleIn(tween(150, easing = dev.segually.websim.ui.components.SiteEase), initialScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)), exit = androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.scaleOut(tween(120), targetScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f))) {
+   Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().tapNoRipple { menuOpen = false })
             ProfileMenu(
                 account.username, account.avatar, mobile = true,
@@ -363,8 +380,8 @@ fun SignedInMobile(
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 13.dp, bottom = 68.dp + bottomInset),
             )
         }
+        }
         if (feedbackOpen) FeedbackDialog(services, mobile = true, onDismiss = { feedbackOpen = false })
-        ToastHost(services, mobile = true, rightOffset = 0.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 56.dp + bottomInset))
     }
 }
 

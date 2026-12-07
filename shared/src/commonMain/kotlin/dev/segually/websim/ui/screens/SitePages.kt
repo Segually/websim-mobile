@@ -1,5 +1,6 @@
 package dev.segually.websim.ui.screens
 
+import dev.segually.websim.ui.components.enterToSubmit
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -285,10 +286,21 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
             }
             if (editing) {
                 val canSave = draft != name && draft.isNotBlank()
+                val save = {
+                    if (canSave) scope.launch {
+                        runCatching {
+                            val (ok, free) = services.api.checkUsername(draft)
+                            if (!ok) services.showToast("Invalid username") else if (!free) services.showToast("Username is taken") else {
+                                services.api.setUsername(draft); services.userName = draft; editing = false
+                            }
+                        }.onFailure { services.showToast("Couldn't change username") }
+                    }
+                    Unit
+                }
                 val line = if (c.dark) Color(0xFF404040) else Color(0xFFD4D4D8)
                 Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, line, RoundedCornerShape(6.dp)).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                        androidx.compose.foundation.text.BasicTextField(draft, { draft = it.trim() }, singleLine = true, textStyle = wsText(14f, 20f, 400, c.text), cursorBrush = androidx.compose.ui.graphics.SolidColor(c.text), modifier = Modifier.fillMaxWidth())
+                        androidx.compose.foundation.text.BasicTextField(draft, { draft = it.trim() }, singleLine = true, textStyle = wsText(14f, 20f, 400, c.text), cursorBrush = androidx.compose.ui.graphics.SolidColor(c.text), modifier = Modifier.fillMaxWidth().enterToSubmit { save() })
                     }
                     BasicText("Cancel", modifier = Modifier.tapNoRipple { editing = false }.padding(horizontal = 6.dp, vertical = 6.dp), style = wsText(14f, 20f, 500, c.text))
                     BasicText("Save", modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(if (canSave) Color(0xFF3E63DD) else Color(0xFF9CA3AF)).tapNoRipple {

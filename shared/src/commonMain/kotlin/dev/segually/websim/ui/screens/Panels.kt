@@ -209,6 +209,9 @@ fun NotificationsPanel(services: AppServices, onClose: () -> Unit, mobile: Boole
         loadingMore = false
     }
     LaunchedEffect(Unit) {
+        // Opening the panel reads everything: the badge clears at once and the server catches up (put back if it refuses).
+        val had = services.unread
+        if (had > 0) { services.unread = 0; runCatching { services.api.markAllRead() }.onFailure { services.unread = had } }
         if (seed == null) loadMore() else {
             // Already showing the prefetched page; revalidate the first page in place.
             services.fetchCached("notifications") { services.api.notifications(null) }?.let { page ->

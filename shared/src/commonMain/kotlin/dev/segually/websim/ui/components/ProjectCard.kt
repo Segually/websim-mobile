@@ -145,7 +145,7 @@ fun FeedCard(entry: ProjectEntry, services: dev.segually.websim.data.AppServices
                 }
             }
         }
-        RealCaption(entry, services.images, compact = false)
+        RealCaption(entry, services.images, compact = false, modifier = Modifier.tapNoRipple { services.openProject = entry }) // the site's whole card is one link
     }
 }
 

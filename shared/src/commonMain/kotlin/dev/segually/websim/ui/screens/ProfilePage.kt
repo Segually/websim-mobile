@@ -49,6 +49,9 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Play
 import dev.segually.websim.data.ApiComment
 import dev.segually.websim.data.ApiUser
+import dev.segually.websim.ui.components.siteHover
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import dev.segually.websim.data.AppServices
 import dev.segually.websim.data.PagedFeed
 import dev.segually.websim.data.ProjectEntry
@@ -163,7 +166,7 @@ fun ProfilePage(username: String, services: AppServices, landscape: Boolean, top
     val bg = if (c.dark) Color(0xFF09090B) else Color.White
     // Measured on the site's mobile profile (light / dark); desktop keeps its own values.
     val tabsBg = if (landscape) (if (c.dark) Color(0xFF09090B) else Color.White) else (if (c.dark) Color(0xFF0F0F0F) else Color(0xFFF4F4F5))
-    val tabOn = if (landscape) (if (c.dark) Color(0xFF262626).copy(alpha = 0.3f) else Color(0xFFF4F4F5).copy(alpha = 0.3f)) else (if (c.dark) Color(0xFF242424) else Color(0xFFF3F4F6))
+    val tabOn = if (landscape) (if (c.dark) Color(0xFF27272A).copy(alpha = 0.3f) else Color(0xFFF4F4F5).copy(alpha = 0.3f)) else (if (c.dark) Color(0xFF242424) else Color(0xFFF3F4F6))
     val tabOnText = if (landscape) c.titleStrong else if (c.dark) Color(0xFFD3D3D3) else Color(0xFF111827)
     val tabOffText = if (landscape) c.muted else if (c.dark) Color(0xFF9F9F9F) else Color(0xFF4B5563)
     val underline = if (landscape) c.titleStrong else Color(0xFF3B82F6)
@@ -175,11 +178,16 @@ fun ProfilePage(username: String, services: AppServices, landscape: Boolean, top
             Row(Modifier.fillMaxWidth().height(47.dp).background(tabsBg)) {
                 listOf("posts" to "Posts", "projects" to "Projects", "likes" to "Likes").forEach { (key, label) ->
                     val on = tab == key
+                    // Site (desktop): `transition-colors hover:text-foreground hover:bg-muted/50` (muted = #27272A dark / #F4F4F5 light).
+                    val hv = dev.segually.websim.ui.components.rememberSiteHover()
+                    val hoverBg = (if (c.dark) Color(0xFF27272A) else Color(0xFFF4F4F5)).copy(alpha = 0.5f)
+                    val tabBg = if (landscape) hv.color(if (on) tabOn else Color.Transparent, hoverBg) else if (on) tabOn else Color.Transparent
+                    val tabText = if (landscape) hv.color(if (on) tabOnText else tabOffText, if (c.dark) Color(0xFFFAFAFA) else Color(0xFF09090B)) else if (on) tabOnText else tabOffText
                     Box(
-                        Modifier.weight(1f).fillMaxHeight().then(if (on) Modifier.background(tabOn) else Modifier).tapNoRipple { tab = key },
+                        Modifier.weight(1f).fillMaxHeight().siteHover(hv).background(tabBg).tapNoRipple { tab = key },
                         contentAlignment = Alignment.Center,
                     ) {
-                        BasicText(label, style = wsText(14f, 20f, 500, if (on) tabOnText else tabOffText))
+                        BasicText(label, style = wsText(14f, 20f, 500, tabText))
                         if (on) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(underline))
                     }
                 }
@@ -240,7 +248,15 @@ private fun ProfileHeader(state: ProfileState, landscape: Boolean) {
                         val me = services.userId
                         var menu by remember { mutableStateOf(false) }
                         Box {
-                            if (me != user?.id) Box(Modifier.size(24.dp).tapNoRipple { menu = true }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.Ellipsis, 16.dp, link) }
+                            if (me != user?.id) {
+                                // Radix ghost IconButton: hover/pressed tints measured on the site (instant, radius 3px).
+                                val eh = dev.segually.websim.ui.components.rememberSiteHover(0)
+                                val ps = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                                val pressed by ps.collectIsPressedAsState()
+                                val tint = if (c.dark) Color(0xFF2F62FF) else Color(0xFF0047F1)
+                                val a = if (pressed) (if (c.dark) 0.34f else 0.118f) else if (eh.hovered) (if (c.dark) 0.235f else 0.07f) else 0f
+                                Box(Modifier.size(24.dp).clip(RoundedCornerShape(3.dp)).siteHover(eh).background(tint.copy(alpha = a)).clickable(interactionSource = ps, indication = null) { menu = true }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.Ellipsis, 16.dp, link) }
+                            }
                             if (menu) androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.IntOffset(0, 30), onDismissRequest = { menu = false }) {
                                 val shape = RoundedCornerShape(8.dp)
                                 val menuScope = rememberCoroutineScope()
@@ -262,9 +278,10 @@ private fun ProfileHeader(state: ProfileState, landscape: Boolean) {
                         if (user != null && me != user.id) {
                             val following = state.following == true
                             val scope = rememberCoroutineScope()
+                            val fh = dev.segually.websim.ui.components.rememberSiteHover(0)
                             Box(
-                                Modifier.height(24.dp).clip(RoundedCornerShape(3.dp))
-                                    .background(if (following) (if (c.dark) Color(0xFF262626) else Color(0xFFE5E7EB)) else Color(0xFF3E63DD))
+                                Modifier.height(24.dp).clip(RoundedCornerShape(3.dp)).siteHover(fh)
+                                    .background(if (following) (if (c.dark) Color(0xFF262626) else Color(0xFFE5E7EB)) else fh.color(Color(0xFF3E63DD), if (c.dark) Color(0xFF5472E4) else Color(0xFF3358D4))) // site: Radix solid button hover
                                     .tapNoRipple { if (me == null) services.showToast("Log in to follow") else scope.launch { state.toggleFollow() } }
                                     .padding(horizontal = 8.dp),
                                 contentAlignment = Alignment.Center,
@@ -292,7 +309,9 @@ private fun ProfileHeader(state: ProfileState, landscape: Boolean) {
 
 @Composable
 private fun Stat(value: String, label: String, strong: Color, sub: Color, onClick: (() -> Unit)? = null) {
-    Row(Modifier.then(if (onClick != null) Modifier.tapNoRipple(onClick) else Modifier), verticalAlignment = Alignment.CenterVertically) {
+    val hv = dev.segually.websim.ui.components.rememberSiteHover()
+    val strong = if (onClick != null) hv.color(strong, if (WsTheme.colors.dark) Color(0xFFFAFAFA) else Color(0xFF09090B)) else strong // site: hover:text-foreground
+    Row(Modifier.siteHover(hv).then(if (onClick != null) Modifier.tapNoRipple(onClick) else Modifier), verticalAlignment = Alignment.CenterVertically) {
         BasicText(value, style = wsText(11f, 14f, 600, strong))
         BasicText(label, modifier = Modifier.padding(start = 4.dp), style = wsText(11f, 14f, 400, sub))
     }

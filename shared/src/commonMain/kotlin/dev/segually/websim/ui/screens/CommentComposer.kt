@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -60,6 +61,7 @@ import dev.segually.websim.theme.WsTheme
 import dev.segually.websim.theme.wsText
 import dev.segually.websim.ui.LucideIcon
 import dev.segually.websim.ui.components.tapNoRipple
+import dev.segually.websim.ui.components.enterToSubmit
 import dev.segually.websim.ui.plainGlyphs
 import kotlinx.coroutines.launch
 
@@ -90,12 +92,16 @@ internal fun CommentComposer(
     placeholder: String, line: Color, busy: Boolean, submit: suspend (String) -> Boolean,
     label: String = "Comment", bare: Boolean = false, textSize: Float = 16f, extras: ComposerExtras? = null,
     submitFull: (suspend (text: String, credits: Int, poll: WebsimApi.PollDraft?) -> Boolean)? = null,
+    initialText: String = "", autoFocus: Boolean = false,
     onDone: () -> Unit = {},
 ) {
     val c = WsTheme.colors
     val dark = c.dark
     val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf("") }
+    var text by remember { mutableStateOf(initialText) }
+    var caret by remember { mutableStateOf(androidx.compose.ui.text.TextRange(initialText.length)) }
+    val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { if (autoFocus) runCatching { focusRequester.requestFocus() } }
     var focused by remember { mutableStateOf(false) }
     val attachments = remember { mutableStateListOf<String>() }
     var uploading by remember { mutableStateOf(false) }
@@ -112,7 +118,7 @@ internal fun CommentComposer(
     LaunchedEffect(tipOpen) { if (tipOpen && extras != null) { extras.services.peek<dev.segually.websim.data.Balances>("balances")?.let { balance = it.credit + it.subscriptionCredit }; extras.services.fetchCached("balances") { extras.services.api.balances() }?.let { balance = it.credit + it.subscriptionCredit } } }
 
     val expanded = focused || text.isNotEmpty() || attachments.isNotEmpty() || poll || tipOpen
-    fun reset() { text = ""; attachments.clear(); tip = 0; tipOpen = false; pollQuestion = null; pollOptions.clear(); pollOptions.addAll(listOf("", "")); pollDuration = 0 }
+    fun reset() { text = ""; caret = androidx.compose.ui.text.TextRange.Zero; attachments.clear(); tip = 0; tipOpen = false; pollQuestion = null; pollOptions.clear(); pollOptions.addAll(listOf("", "")); pollDuration = 0 }
     val pollDraft = if (poll) WebsimApi.PollDraft(
         pollQuestion!!.trim(), pollOptions.map { it.trim() }.filter { it.isNotEmpty() },
         DURATIONS[pollDuration].second?.let { (kotlin.time.Clock.System.now() + kotlin.time.Duration.parse("${it / 1000}s")).toString() },
@@ -164,9 +170,9 @@ internal fun CommentComposer(
         Column(Modifier.fillMaxWidth().then(frame)) {
             Box(Modifier.fillMaxWidth().heightIn(min = if (expanded || bare) 40.dp else 32.dp).padding(horizontal = if (bare) 0.dp else 11.dp, vertical = if (expanded) 8.dp else 4.dp), contentAlignment = Alignment.CenterStart) {
                 BasicTextField(
-                    text, { text = it }, textStyle = wsText(textSize, textSize * 1.5f, 400, if (dark) Color(0xFFEDEEF0) else Color(0xFF1C2024)),
+                    androidx.compose.ui.text.input.TextFieldValue(text, caret), { text = it.text; caret = it.selection }, textStyle = wsText(textSize, textSize * 1.5f, 400, if (dark) Color(0xFFEDEEF0) else Color(0xFF1C2024)),
                     cursorBrush = SolidColor(if (dark) Color(0xFFEDEEF0) else Color(0xFF1C2024)),
-                    modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester).onFocusChanged { focused = it.isFocused }.enterToSubmit { attemptPost() },
                 )
                 if (text.isEmpty()) BasicText(if (poll) "Add a note (optional)…" else placeholder, style = wsText(textSize, textSize * 1.5f, 400, if (dark) Color(0xFF808089) else c.placeholder))
             }

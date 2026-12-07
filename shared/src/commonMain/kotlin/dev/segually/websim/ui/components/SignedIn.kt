@@ -56,6 +56,14 @@ import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.Star
 import com.composables.icons.lucide.Trophy
 import com.composables.icons.lucide.TrendingUp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.node.requireDensity
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import dev.segually.websim.theme.WsRadius
@@ -65,7 +73,69 @@ import dev.segually.websim.theme.wsText
 import dev.segually.websim.ui.LucideIcon
 import dev.segually.websim.ui.WsIcons
 
-fun Modifier.tapNoRipple(onClick: () -> Unit): Modifier = clickable(interactionSource = null, indication = null, onClick = onClick)
+/**
+ * A tap target with no ripple. Targets smaller than 44dp get an invisible margin of up to 8dp per side that also counts for pointer hits
+ * (nothing is laid out differently), so small icons and text links are easy to hit.
+ */
+fun Modifier.tapNoRipple(onClick: () -> Unit): Modifier =
+    this.then(TapTargetElement(onClick))
+        .semantics { role = androidx.compose.ui.semantics.Role.Button; this.onClick { onClick(); true } }
+
+private class TapTargetElement(val onClick: () -> Unit) : androidx.compose.ui.node.ModifierNodeElement<TapTargetNode>() {
+    override fun create() = TapTargetNode(onClick)
+    override fun update(node: TapTargetNode) { node.onClick = onClick }
+    override fun equals(other: Any?) = other is TapTargetElement && other.onClick == onClick
+    override fun hashCode() = onClick.hashCode()
+}
+
+private class TapTargetNode(var onClick: () -> Unit) : Modifier.Node(),
+    androidx.compose.ui.node.PointerInputModifierNode, androidx.compose.ui.node.LayoutAwareModifierNode {
+    private var size = androidx.compose.ui.unit.IntSize.Zero
+    private var downAt: androidx.compose.ui.geometry.Offset? = null
+    private var moved = false
+
+    override fun onRemeasured(size: androidx.compose.ui.unit.IntSize) { this.size = size }
+
+    override val touchBoundsExpansion: androidx.compose.ui.node.TouchBoundsExpansion
+        get() {
+            val d = requireDensity()
+            val target = with(d) { 44.dp.roundToPx() }
+            val maxGrow = with(d) { 8.dp.roundToPx() }
+            val x = ((target - size.width) / 2).coerceIn(0, maxGrow)
+            val y = ((target - size.height) / 2).coerceIn(0, maxGrow)
+            return androidx.compose.ui.node.TouchBoundsExpansion.Absolute(x, y, x, y)
+        }
+
+    override fun onPointerEvent(pointerEvent: androidx.compose.ui.input.pointer.PointerEvent, pass: androidx.compose.ui.input.pointer.PointerEventPass, bounds: androidx.compose.ui.unit.IntSize) {
+        if (pass != androidx.compose.ui.input.pointer.PointerEventPass.Main) return
+        val change = pointerEvent.changes.firstOrNull() ?: return
+        val slop = with(requireDensity()) { 8.dp.toPx() }
+        when (pointerEvent.type) {
+            androidx.compose.ui.input.pointer.PointerEventType.Press -> if (!change.isConsumed) { downAt = change.position; moved = false }
+            androidx.compose.ui.input.pointer.PointerEventType.Move -> { val d = downAt; if (d != null && (change.position - d).getDistance() > slop || change.isConsumed) moved = true }
+            androidx.compose.ui.input.pointer.PointerEventType.Release -> {
+                val d = downAt
+                if (d != null && !moved && !change.isConsumed) { change.consume(); onClick() }
+                downAt = null
+            }
+            else -> {}
+        }
+    }
+
+    override fun onCancelPointerInput() { downAt = null }
+}
+
+/** The site's text boxes: Enter submits, Shift+Enter makes a new line (`key==="Enter"&&!shiftKey`), Escape leaves the box. */
+@Composable
+fun Modifier.enterToSubmit(onSubmit: () -> Unit): Modifier {
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    return onPreviewKeyEvent { e ->
+        if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) false
+        else if (e.key == androidx.compose.ui.input.key.Key.Enter && !e.isShiftPressed) { onSubmit(); true }
+        else if (e.key == androidx.compose.ui.input.key.Key.Escape) { focus.clearFocus(); true }
+        else false
+    }
+}
 
 /** The site's Tailwind easing, `cubic-bezier(0.4, 0, 0.2, 1)`. */
 val SiteEase = androidx.compose.animation.core.CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
@@ -120,9 +190,11 @@ fun SegmentedControl(
     val inner = if (desktop) RoundedCornerShape(7.dp) else CircleShape
     val itemW = if (desktop) 99.5.dp else 48.dp
     val itemH = if (desktop) 32.dp else 28.dp
+    // The pill glides between the two options (not on the site: an added effect).
+    val indicatorX by androidx.compose.animation.core.animateDpAsState(itemW * selected, tween(200, easing = SiteEase))
     Box(modifier.clip(outer).background(s.segBg).border(1.dp, s.segBorder, outer).padding(4.dp)) {
         Box(
-            Modifier.offset(x = itemW * selected).size(itemW, itemH)
+            Modifier.offset(x = indicatorX).size(itemW, itemH)
                 .border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.7f), inner).clip(inner).background(s.segIndicatorBg),
         )
         Row {

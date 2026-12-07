@@ -1,5 +1,6 @@
 package dev.segually.websim.ui.screens
 
+import dev.segually.websim.ui.components.enterToSubmit
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -145,7 +146,7 @@ private fun SessionPaste(busy: Boolean, onImport: (String) -> Unit) {
         BasicText("Or paste a session (the sb-…-auth-token cookie)", style = wsText(12f, 16f, 400, c.terms, textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth())
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f).height(43.dp).clip(shape).background(c.providerBg).border(1.dp, c.providerBorder, shape).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-                BasicTextField(text, { text = it }, singleLine = true, textStyle = wsText(14f, 21f, 400, c.providerText), cursorBrush = SolidColor(c.providerText), modifier = Modifier.fillMaxWidth())
+                BasicTextField(text, { text = it }, singleLine = true, textStyle = wsText(14f, 21f, 400, c.providerText), cursorBrush = SolidColor(c.providerText), modifier = Modifier.fillMaxWidth().enterToSubmit { if (!busy && text.isNotBlank()) onImport(text) })
             }
             Box(
                 Modifier.height(43.dp).alpha(if (busy || text.isBlank()) 0.6f else 1f).clip(shape).background(c.providerBg).border(1.dp, c.providerBorder, shape)
