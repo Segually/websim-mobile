@@ -274,6 +274,12 @@ class AuthManager(
         return ApiResponse(r.status.value, r.bodyAsText())
     }
 
+    /** Plain GET of a public URL as bytes, no size cap (project files for the zip download); null on failure. */
+    suspend fun getBytes(url: String): ByteArray? = try {
+        val r = http.get(url)
+        if (r.status.isSuccess()) r.readRawBytes() else null
+    } catch (e: CancellationException) { throw e } catch (e: Throwable) { null }
+
     /** Linked login providers (`GET /auth/v1/user` → `identities[].provider`, what the site's `getUserIdentities` reads). */
     fun playSound(url: String) = platform.playSound(url)
 

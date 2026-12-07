@@ -93,6 +93,7 @@ private class DesktopPlatform(override val background: DesktopBackground, overri
     override val blobCache: dev.segually.websim.platform.BlobCache = FileBlobCache(File(System.getenv("XDG_CACHE_HOME") ?: "${System.getProperty("user.home")}/.cache", "websim-mobile/images"))
     override val videoSurface: dev.segually.websim.platform.VideoSurface = DesktopVideoSurface
     override fun download(url: String, fileName: String) = desktopDownload(url, fileName)
+    override fun saveFile(bytes: ByteArray, fileName: String, mime: String): Boolean = desktopSaveFile(bytes, fileName)
 
     override fun pickMedia(onPicked: (dev.segually.websim.platform.PickedFile?) -> Unit) {
         Thread {

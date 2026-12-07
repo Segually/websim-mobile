@@ -16,6 +16,8 @@ class ApiException(val status: Int, message: String) : Exception(message)
 class ProjectPage(val items: List<ProjectEntry>, val next: String?)
 
 /** Typed calls to `https://websim.com/api/v1`; every endpoint here was checked against the live API. */
+const val BACKEND_PAGE = 500
+
 class WebsimApi(private val auth: AuthManager) {
     val platform get() = auth.platform
 
@@ -491,6 +493,128 @@ class WebsimApi(private val auth: AuthManager) {
             path to key
         }
     }
+
+    /**
+     * The "Download" menu item: every file of [version] as a stored zip, as the site's `projectZip` builds it. Paths that
+     * can't unpack safely (control characters, drive prefix, `..`, empty parts, duplicates) and files that fail to load are
+     * left out and listed in `SKIPPED.txt`, like the site. Returns the zip and the skipped count.
+     */
+    suspend fun projectZip(projectId: String, version: Int, maxBytes: Long = 200L * 1024 * 1024): Pair<ByteArray, Int> {
+        val r = auth.api(HttpMethod.Get, "/projects/$projectId/revisions/$version/assets")
+        if (!r.ok) throw ApiException(r.status, "Couldn't load files (${r.status})")
+        val arr = (kotlinx.serialization.json.Json.parseToJsonElement(r.body) as? kotlinx.serialization.json.JsonObject)?.get("assets") as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+        val zip = ZipWriter()
+        val skipped = ArrayList<Triple<String, Long, String>>()
+        val seen = HashSet<String>()
+        var total = 0L
+        val files = arr.mapNotNull { it as? kotlinx.serialization.json.JsonObject }.sortedBy { (it["path"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "" }
+        for (o in files) {
+            val raw = (o["path"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: continue
+            val key = (o["bucket_key"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            val size = (o["size"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: 0L
+            val path = raw.replace('\\', '/').trimStart('/')
+            val parts = path.split('/')
+            val bad = when {
+                path.any { it.code < 32 || it.code == 127 } -> "its name has a control character"
+                Regex("^[a-zA-Z]:").containsMatchIn(path) -> "its name starts with a drive (like C:)"
+                path.isEmpty() || parts.any { it == ".." } -> "its path would unpack outside the folder"
+                parts.any { it.isEmpty() || it == "." } -> "its path has an empty or \".\" part"
+                path.encodeToByteArray().size > 65535 -> "its name is longer than a zip can hold"
+                !seen.add(path) -> "it lands on the same path as another file in the list"
+                key == null -> "couldn't be read"
+                total + size > maxBytes -> "over the ${"%.1f".format(maxBytes / 1024.0 / 1024.0)} MB this download can hold"
+                else -> null
+            }
+            if (bad != null) { skipped += Triple(raw, size, bad); continue }
+            val bytes = auth.getBytes("https://project-assets.websim.com/$key")
+            if (bytes == null) { skipped += Triple(raw, size, "couldn\u2019t be read"); continue }
+            total += bytes.size
+            val updated = (o["updated_at"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.let { runCatching { kotlin.time.Instant.parse(it).toEpochMilliseconds() }.getOrNull() }
+            zip.add(path, bytes, updated)
+        }
+        if (zip.count == 0) throw ApiException(0, "No file of this version could be read")
+        if (skipped.isNotEmpty()) {
+            val text = buildString {
+                appendLine("These files of the project are not in this zip:"); appendLine()
+                for ((p, sz, why) in skipped) appendLine("$p  (${"%.1f".format(sz / 1024.0 / 1024.0)} MB): $why")
+            }
+            zip.add("SKIPPED.txt", text.encodeToByteArray())
+        }
+        return zip.toByteArray() to skipped.size
+    }
+
+    /** `DELETE /projects/:id/revisions/:version` (the ⋮ menu's Delete; the site shows it when `can_delete`). */
+    suspend fun deleteRevision(projectId: String, version: Int) {
+        val r = auth.api(HttpMethod.Delete, "/projects/$projectId/revisions/$version")
+        if (!r.ok) throw ApiException(r.status, "Couldn't delete the revision (${r.status})")
+    }
+
+    /** `GET /projects/:id/permissions` → the `project_permissions` flags by name (`can_edit`, `can_delete`, …); null when the request fails. */
+    suspend fun permissions(projectId: String): Map<String, Boolean>? {
+        val r = auth.api(HttpMethod.Get, "/projects/$projectId/permissions")
+        if (!r.ok) return null
+        val o = kotlinx.serialization.json.Json.parseToJsonElement(r.body) as? kotlinx.serialization.json.JsonObject ?: return null
+        val d = (o["data"] as? kotlinx.serialization.json.JsonObject) ?: o
+        return d.mapNotNull { (k, v) -> (v as? kotlinx.serialization.json.JsonPrimitive)?.content?.toBooleanStrictOrNull()?.let { k to it } }.toMap()
+    }
+
+    /** The project's SQLite backend (`server.js` projects): `POST /projects/:id/backend/query` `{sql, params, mode}`. */
+    suspend fun backendQuery(projectId: String, sql: String, params: List<kotlinx.serialization.json.JsonElement> = emptyList()): BackendResult {
+        val body = buildJsonObject {
+            put("sql", sql)
+            put("params", kotlinx.serialization.json.JsonArray(params))
+            put("mode", "query")
+        }.toString()
+        val r = auth.api(HttpMethod.Post, "/projects/$projectId/backend/query", body = body)
+        val o = runCatching { Json.parseToJsonElement(r.body) as? kotlinx.serialization.json.JsonObject }.getOrNull()
+        if (!r.ok) throw ApiException(r.status, (o?.get("error") ?: o?.get("message"))?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } ?: "Database error (HTTP ${r.status})")
+        val columns = (o?.get("columns") as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } ?: emptyList()
+        val rows = (o?.get("results") as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it as? kotlinx.serialization.json.JsonObject } ?: emptyList()
+        return BackendResult(columns, rows)
+    }
+
+    class BackendTable(val name: String, val schema: String?, val rowCount: Int)
+    class BackendResult(val columns: List<String>, val rows: List<kotlinx.serialization.json.JsonObject>, val editable: Boolean = false)
+
+    private fun quoteId(s: String) = "\"" + s.replace("\"", "\"\"") + "\""
+    private fun quoteLit(s: String) = "'" + s.replace("'", "''") + "'"
+    private fun str(o: kotlinx.serialization.json.JsonObject, k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
+
+    /** The Database tab's table list with row counts (`backend-db-tables` query of the site, same SQL). */
+    suspend fun backendTables(projectId: String): List<BackendTable> {
+        val t = backendQuery(projectId, "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' ORDER BY name")
+            .rows.mapNotNull { r -> str(r, "name")?.let { it to str(r, "sql") } }
+        if (t.isEmpty()) return emptyList()
+        val counts = HashMap<String, Int>()
+        for (chunk in t.chunked(5)) {
+            val sql = chunk.joinToString(" UNION ALL ") { "SELECT ${quoteLit(it.first)} AS name, count(*) AS n FROM ${quoteId(it.first)}" }
+            backendQuery(projectId, sql).rows.forEach { r -> str(r, "name")?.let { n -> counts[n] = str(r, "n")?.toDoubleOrNull()?.toInt() ?: 0 } }
+        }
+        return t.map { BackendTable(it.first, it.second, counts[it.first] ?: 0) }
+    }
+
+    /** 500 rows of a table from [offset], with SQLite's `rowid` (as `__rowid__`) so rows can be edited; falls back to read-only for tables without one. */
+    suspend fun backendRows(projectId: String, table: String, offset: Int): BackendResult {
+        val params = listOf<kotlinx.serialization.json.JsonElement>(kotlinx.serialization.json.JsonPrimitive(BACKEND_PAGE), kotlinx.serialization.json.JsonPrimitive(offset))
+        return try {
+            val r = backendQuery(projectId, "SELECT rowid AS __rowid__, * FROM ${quoteId(table)} LIMIT ? OFFSET ?", params)
+            BackendResult(r.columns, r.rows, editable = true)
+        } catch (e: ApiException) {
+            backendQuery(projectId, "SELECT * FROM ${quoteId(table)} LIMIT ? OFFSET ?", params)
+        }
+    }
+
+    suspend fun backendUpdate(projectId: String, table: String, rowid: Long, column: String, value: kotlinx.serialization.json.JsonElement) {
+        backendQuery(projectId, "UPDATE ${quoteId(table)} SET ${quoteId(column)} = ? WHERE rowid = ?", listOf(value, kotlinx.serialization.json.JsonPrimitive(rowid)))
+    }
+
+    suspend fun backendDelete(projectId: String, table: String, rowids: Collection<Long>) {
+        for (chunk in rowids.chunked(100)) backendQuery(projectId, "DELETE FROM ${quoteId(table)} WHERE rowid IN (${chunk.joinToString(", ") { "?" }})", chunk.map { kotlinx.serialization.json.JsonPrimitive(it) })
+    }
+
+    /** The site's rule for offering View Data on its own projects: the revision holds a `server.js`. */
+    suspend fun hasBackend(projectId: String, version: Int): Boolean =
+        revisionFileKeys(projectId, version).any { it.first.removePrefix("/") == "server.js" }
 
     /**
      * Added and removed line counts of a version, from `GET /projects/:id/revisions/:version/edit-history`

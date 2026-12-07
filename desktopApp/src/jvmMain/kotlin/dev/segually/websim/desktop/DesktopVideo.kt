@@ -71,3 +71,12 @@ fun desktopDownload(url: String, fileName: String) {
         runCatching { URL(url).openStream().use { i -> target.outputStream().use { o -> i.copyTo(o) } } }
     }.start()
 }
+
+/** Save dialog for bytes the app built (the project zip). Returns once the dialog is answered and the file written. */
+fun desktopSaveFile(bytes: ByteArray, fileName: String): Boolean {
+    val dialog = java.awt.FileDialog(null as java.awt.Frame?, "Save", java.awt.FileDialog.SAVE)
+    dialog.file = fileName
+    dialog.isVisible = true
+    val target = dialog.file?.let { File(dialog.directory, it) } ?: return false
+    return runCatching { target.writeBytes(bytes) }.isSuccess
+}

@@ -31,6 +31,23 @@ class AndroidPlatform(context: Context, override val browser: ExternalBrowser, o
         }
     }
 
+    override fun saveFile(bytes: ByteArray, fileName: String, mime: String): Boolean = runCatching {
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Downloads.DISPLAY_NAME, fileName)
+                put(android.provider.MediaStore.Downloads.MIME_TYPE, mime)
+                put(android.provider.MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+            }
+            val uri = app.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return@runCatching false
+            app.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return@runCatching false
+            true
+        } else {
+            val dir = app.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: return@runCatching false
+            java.io.File(dir, fileName).writeBytes(bytes)
+            true
+        }
+    }.getOrDefault(false)
+
     private var player: android.media.MediaPlayer? = null
     override fun playSound(url: String) {
         runCatching {

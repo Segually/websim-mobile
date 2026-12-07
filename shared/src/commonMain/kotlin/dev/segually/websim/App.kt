@@ -80,7 +80,7 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
         auth.fetchImage(url)?.let { bytes -> runCatching { bytes.decodeToImageBitmap() }.getOrNull() }
     }
     androidx.compose.runtime.SideEffect { services.me = signedIn?.user?.username }
-    val account = signedIn?.let { AccountUi(it.user.username ?: it.user.email ?: "", avatar) { auth.signOut() } }
+    val account = signedIn?.let { AccountUi(it.user.username ?: it.user.email ?: "", avatar) { dev.segually.websim.data.FeedCache.clear(); auth.signOut() } }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(WsTheme.colors.page)) {
         val landscape = maxWidth > maxHeight

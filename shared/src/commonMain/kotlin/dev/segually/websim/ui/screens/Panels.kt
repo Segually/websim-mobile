@@ -311,7 +311,7 @@ private fun groupByDay(items: List<ProjectEntry>, at: (ProjectEntry) -> String?)
 fun LikesPanel(services: AppServices) {
     val c = WsTheme.colors
     val scope = rememberCoroutineScope()
-    val feed = remember(services) { PagedFeed(scope) { services.api.likes(it) }.also { it.loadMore() } }
+    val feed = remember(services) { PagedFeed(scope, "${services.me}:likes") { services.api.likes(it) }.also { it.loadMore() } }
     var query by remember { mutableStateOf("") }
     var tab by remember { mutableStateOf("projects") }
     val listState = rememberLazyListState()
@@ -360,7 +360,7 @@ fun ProjectsPanel(services: AppServices, mobile: Boolean = false) {
     var query by remember { mutableStateOf("") }
     var applied by remember { mutableStateOf("") }
     LaunchedEffect(query) { delay(300); applied = query }
-    val feed = remember(services, filter, applied) { PagedFeed(scope) { services.api.myProjects(it, applied, filter) }.also { it.loadMore() } }
+    val feed = remember(services, filter, applied) { PagedFeed(scope, "${services.me}:mine:$filter:$applied") { services.api.myProjects(it, applied, filter) }.also { it.loadMore() } }
     val listState = rememberLazyListState()
     LoadMoreOnEnd(listState, feed)
     val segBg = if (c.dark) Color(0xFF262626) else Color(0xFFF3F4F6)

@@ -60,7 +60,7 @@ fun MobileHome(
     val c = WsTheme.colors
     val scope = rememberCoroutineScope()
     val heroes by produceState(emptyList<ProjectEntry>(), services) { value = runCatching { services.api.merged() }.getOrDefault(emptyList()) }
-    val grid = remember(services) { PagedFeed(scope) { cur -> services.api.publicHot(true, cur?.toInt() ?: 0) }.also { it.loadMore() } }
+    val grid = remember(services) { PagedFeed(scope, "hot:m") { cur -> services.api.publicHot(true, cur?.toInt() ?: 0) }.also { it.loadMore() } }
     Column(Modifier.fillMaxSize().background(c.page)) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             item {

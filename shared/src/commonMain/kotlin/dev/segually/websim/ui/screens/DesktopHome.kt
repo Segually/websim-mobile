@@ -68,7 +68,7 @@ fun DesktopHome(
 ) {
     val scope = rememberCoroutineScope()
     val heroes by produceState(emptyList<ProjectEntry>(), services) { value = runCatching { services.api.merged() }.getOrDefault(emptyList()) }
-    val grid = remember(services) { PagedFeed(scope) { c -> services.api.publicHot(false, c?.toInt() ?: 0) }.also { it.loadMore() } }
+    val grid = remember(services) { PagedFeed(scope, "hot:d") { c -> services.api.publicHot(false, c?.toInt() ?: 0) }.also { it.loadMore() } }
     val listState = rememberLazyListState()
     LoadMoreOnEnd(listState, grid)
     val columns = when {

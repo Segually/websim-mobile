@@ -90,8 +90,8 @@ private class ProfileState(val services: AppServices, val username: String, scop
     var busy by mutableStateOf(false)
     /** "followers" / "following" while that list is open. */
     var list by mutableStateOf<String?>(null)
-    val projects = PagedFeed(scope) { services.api.userProjects(username, it) }
-    val likes = PagedFeed(scope) { services.api.userLikes(username, it) }
+    val projects = PagedFeed(scope, "u:$username:projects") { services.api.userProjects(username, it) }
+    val likes = PagedFeed(scope, "u:$username:likes") { services.api.userLikes(username, it) }
     var posts by mutableStateOf<List<ApiComment>>(emptyList())
     var postProjects by mutableStateOf<Map<String, ProjectEntry>>(emptyMap())
     var postsMore by mutableStateOf(true)

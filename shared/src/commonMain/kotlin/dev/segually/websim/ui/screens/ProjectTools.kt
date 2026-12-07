@@ -34,6 +34,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import com.composables.icons.lucide.ChartColumn
+import com.composables.icons.lucide.Database
+import com.composables.icons.lucide.Download
+import com.composables.icons.lucide.Trash2
 import com.composables.icons.lucide.Code
 import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.EllipsisVertical
@@ -82,6 +85,7 @@ fun ProjectToolsRail(entry: ProjectEntry, services: AppServices) {
         ToolButton("Comments", Lucide.MessageSquareText, services.projectTab == "comments", p.stats.comments.takeIf { it > 0 }?.toInt()) { services.toggleTab("comments") }
         if (mine) ToolButton("Settings", Lucide.Settings, services.projectTab == "settings", null) { services.toggleTab("settings") }
         if (services.visitedTabs.contains("source")) ToolButton("View Source", Lucide.Code, services.projectTab == "source", null) { services.toggleTab("source") }
+        if (services.visitedTabs.contains("database")) ToolButton("View Data", Lucide.Database, services.projectTab == "database", null) { services.toggleTab("database") }
         if (services.visitedTabs.contains("stats")) ToolButton("Analytics", Lucide.ChartColumn, services.projectTab == "stats", null) { services.toggleTab("stats") }
         ToolsMenu(entry, services, mine)
     }
@@ -111,9 +115,21 @@ private fun ToolsMenu(entry: ProjectEntry, services: AppServices, mine: Boolean)
     val c = WsTheme.colors
     val p = entry.project ?: return
     val scope = rememberCoroutineScope()
+    var downloadJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var open by remember { mutableStateOf(false) }
     var reporting by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val version = entry.revision?.version ?: p.currentVersion
+    var canDelete by remember(p.id) { mutableStateOf(mine) }
+    var hasData by remember(p.id, version) { mutableStateOf(false) }
+    LaunchedEffect(p.id, version) {
+        val perms = services.api.permissions(p.id)
+        perms?.get("can_delete")?.let { canDelete = it }
+        // Backend databases belong to the owner's editors: the site offers View Data when the revision has a server.js and the user can edit.
+        if (version != null && (perms?.get("can_edit") ?: mine)) hasData = runCatching { services.api.hasBackend(p.id, version) }.getOrDefault(false)
+    }
     val url = "https://websim.com/p/${p.id}"
     Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(16.dp)).tapNoRipple { open = true }, contentAlignment = Alignment.Center) {
         LucideIcon(Lucide.EllipsisVertical, 20.dp, if (c.dark) Color.White.copy(alpha = 0.7f) else Color(0xFF4B5563))
@@ -123,6 +139,7 @@ private fun ToolsMenu(entry: ProjectEntry, services: AppServices, mine: Boolean)
                     LucideIcon(icon, 16.dp, c.text); BasicText(label, style = wsText(14f, 20f, 400, c.text))
                 }
                 Item("View Source", Lucide.Code) { services.toggleTab("source") }
+                if (hasData) Item("View Data", Lucide.Database) { services.toggleTab("database") }
                 Item("Project Analytics", Lucide.ChartColumn) { services.toggleTab("stats") }
                 if (mine) Item("Project Settings", Lucide.Settings) { services.toggleTab("settings") }
                 Item("History", Lucide.History) { services.toggleTab("history") }
@@ -130,11 +147,39 @@ private fun ToolsMenu(entry: ProjectEntry, services: AppServices, mine: Boolean)
                 Item("Copy URL", Lucide.Copy) { clipboard.setText(androidx.compose.ui.text.AnnotatedString(url)); services.showToast("Link copied to clipboard") }
                 Item("Open fullpage", Lucide.ExternalLink) { services.api.openExternal(url) }
                 if (p.currentVersion != null) Item("Remix Project", Lucide.GitFork) { scope.launch { services.startBuilder(p.id, p.currentVersion, remix = true) } }
+                if (version != null) Item(if (downloading) "Cancel download" else "Download", Lucide.Download) {
+                    if (downloading) { downloadJob?.cancel(); downloading = false } else {
+                        downloading = true
+                        downloadJob = scope.launch {
+                            try {
+                                val (bytes, skipped) = services.api.projectZip(p.id, version)
+                                val name = "${(p.title ?: "").replace(Regex("[^a-zA-Z0-9]"), "_").lowercase().ifEmpty { "project" }}_by_${p.createdBy?.username ?: "user"}.zip"
+                                if (services.api.platform.saveFile(bytes, name, "application/zip")) {
+                                    services.showToast(if (skipped > 0) "$skipped ${if (skipped == 1) "file isn’t" else "files aren’t"} in the zip: see SKIPPED.txt in it" else "Saved $name")
+                                } else services.showToast("Couldn't save the zip")
+                            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { services.showToast(e.message ?: "Couldn't download the project") }
+                            finally { downloading = false }
+                        }
+                    }
+                }
+                if (canDelete && version != null) Item("Delete", Lucide.Trash2) { confirmDelete = true }
                 Item("Report project", Lucide.Flag) { reporting = true }
             }
         }
     }
     if (reporting) ReportProjectDialog(p, services) { reporting = false }
+    if (confirmDelete && version != null) ConfirmDialog(
+        "Are you sure you want to delete this revision? This action cannot be undone.", "Delete",
+        onCancel = { confirmDelete = false },
+        onConfirm = {
+            confirmDelete = false
+            scope.launch {
+                runCatching { services.api.deleteRevision(p.id, version) }
+                    .onSuccess { services.ensureProject(p.id, force = true); services.projectCache[p.id]?.let { services.openProject = it } ?: run { services.openProject = null } }
+                    .onFailure { services.showToast(it.message ?: "Couldn't delete the revision") }
+            }
+        },
+    )
 }
 
 /** What the right-hand column shows for a rail tab other than Comments. */
@@ -151,6 +196,22 @@ internal fun ProjectSidebarTab(tab: String, entry: ProjectEntry, services: AppSe
             "assets", "source" -> AssetsPane(chat, services)
             "settings" -> ProjectSettingsPane(chat, services) { services.openProject = null }
             "stats" -> ProjectStatsPane(p.id, services)
+            "database" -> ProjectDatabasePane(p.id, p.title, services)
+        }
+    }
+}
+
+/** The site confirms with the browser's native `confirm()`; this is its in-app equivalent. */
+@Composable
+private fun ConfirmDialog(message: String, action: String, onCancel: () -> Unit, onConfirm: () -> Unit) {
+    val c = WsTheme.colors
+    androidx.compose.ui.window.Dialog(onDismissRequest = onCancel) {
+        Column(Modifier.width(360.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).padding(20.dp)) {
+            BasicText(message, style = wsText(15f, 22f, 400, c.text))
+            Row(Modifier.padding(top = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                Box(Modifier.height(36.dp).clip(RoundedCornerShape(6.dp)).background(if (c.dark) Color(0xFF262626) else Color(0xFFF0F0F3)).tapNoRipple(onCancel).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) { BasicText("Cancel", style = wsText(14f, 20f, 500, c.text)) }
+                Box(Modifier.height(36.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFFE5484D)).tapNoRipple(onConfirm).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) { BasicText(action, style = wsText(14f, 20f, 500, Color.White)) }
+            }
         }
     }
 }

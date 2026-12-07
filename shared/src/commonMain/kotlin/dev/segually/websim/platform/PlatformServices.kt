@@ -23,6 +23,8 @@ interface PlatformServices {
     val blobCache: BlobCache? get() = null
     /** Saves a remote file for the user (Android download manager, desktop save dialog). */
     fun download(url: String, fileName: String) {}
+    /** Saves bytes the app built (the project zip) to where the user keeps downloads; returns false where that isn't possible. */
+    fun saveFile(bytes: ByteArray, fileName: String, mime: String): Boolean = false
 }
 
 /** Shared playback state that the Compose controls and a platform [VideoSurface] both read and write. */
