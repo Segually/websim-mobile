@@ -12,7 +12,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class AndroidPlatform(context: Context, override val browser: ExternalBrowser) : PlatformServices {
+class AndroidPlatform(context: Context, override val browser: ExternalBrowser, override val background: BackgroundNotifications? = null) : PlatformServices {
     private val app = context.applicationContext
     private val random = SecureRandom()
 

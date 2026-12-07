@@ -47,7 +47,7 @@ import kotlin.time.Clock
  * foreground, since timers don't tick while the device sleeps.
  */
 class AuthManager(
-    private val platform: PlatformServices,
+    val platform: PlatformServices,
     private val scope: CoroutineScope,
     private val http: HttpClient = defaultHttpClient(),
     private val nowSeconds: () -> Long = { Clock.System.now().epochSeconds },
@@ -95,6 +95,24 @@ class AuthManager(
         scope.launch {
             if (s.expiresAt - nowSeconds() <= refreshMarginSeconds) refresh(force = false)
             scheduleRefresh()
+        }
+    }
+
+    /** Signs in with a session copied from the browser (see [SessionImport]); refreshes it straight away to validate it. */
+    fun importSession(raw: String) {
+        scope.launch {
+            val s = SessionImport.parse(raw) ?: return@launch fail("That doesn't look like a websim session. Paste the value of the sb-…-auth-token cookie.")
+            session = s
+            platform.sessionStore.saveSession(json.encodeToString(Session.serializer(), s))
+            _state.value = AuthState.SignedOut(inProgress = true)
+            if (refresh(force = true) == RefreshResult.Ok) {
+                scheduleRefresh()
+                loadProfile()
+            } else {
+                session = null
+                platform.sessionStore.clearSession()
+                fail("That session has expired. Sign in on websim.com again and copy it fresh.")
+            }
         }
     }
 

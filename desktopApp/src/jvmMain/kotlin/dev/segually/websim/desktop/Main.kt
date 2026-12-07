@@ -1,5 +1,19 @@
 package dev.segually.websim.desktop
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.window.Notification
+import androidx.compose.ui.window.Tray
+import androidx.compose.ui.window.isTraySupported
+import androidx.compose.ui.window.rememberTrayState
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -7,6 +21,9 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import dev.segually.websim.App
 import dev.segually.websim.auth.AuthManager
+import dev.segually.websim.data.LiveEvent
+import dev.segually.websim.data.LiveSocket
+import dev.segually.websim.platform.BackgroundNotifications
 import dev.segually.websim.platform.ExternalBrowser
 import dev.segually.websim.platform.PlatformServices
 import dev.segually.websim.platform.SessionStore
@@ -46,28 +63,64 @@ private class DesktopSessionStore(private val file: File) : SessionStore {
     override fun savePkceVerifier(verifier: String?) { if (verifier == null) verifierFile.delete() else write(verifierFile, verifier) }
 }
 
-private class DesktopPlatform : PlatformServices {
+/** Closing the window hides it to the tray and keeps the notification socket running; stored as a flag file beside the session. */
+private class DesktopBackground : BackgroundNotifications {
+    private val flag = File(System.getenv("WEBSIM_SESSION_FILE")?.let { File(it).parentFile?.path } ?: "${System.getProperty("user.home")}/.config/websim-mobile", "tray-off")
+    var active by mutableStateOf(!flag.exists())
+        private set
+    override val label = "Keep running in the tray when closed"
+    override fun isEnabled() = active
+    override fun setEnabled(on: Boolean) {
+        active = on
+        if (on) flag.delete() else { flag.parentFile.mkdirs(); flag.writeText("off") }
+    }
+}
+
+private val trayDot = object : Painter() {
+    override val intrinsicSize = Size(32f, 32f)
+    override fun DrawScope.onDraw() { drawCircle(Color(0xFF3E63DD)); drawCircle(Color.White, radius = size.minDimension / 5) }
+}
+
+private class DesktopPlatform(override val background: DesktopBackground, override val browser: ExternalBrowser) : PlatformServices {
+    override val canImportSession = true
     private val random = SecureRandom()
     override val sessionStore: SessionStore = DesktopSessionStore(
         File(System.getenv("WEBSIM_SESSION_FILE") ?: "${System.getProperty("user.home")}/.config/websim-mobile/session.json"),
     )
-    override val browser = object : ExternalBrowser {
-        override fun open(url: String) {
-            runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
-        }
-    }
     override fun randomBytes(size: Int): ByteArray = ByteArray(size).also(random::nextBytes)
     override fun sha256(input: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(input)
 }
 
 fun main() {
-    val auth = AuthManager(DesktopPlatform(), CoroutineScope(SupervisorJob() + Dispatchers.Default))
+    val background = DesktopBackground()
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val login = DesktopWebLogin()
+    val auth = AuthManager(DesktopPlatform(background, login), scope)
+    login.auth = auth
     auth.start()
     application {
+        var shown by remember { mutableStateOf(true) }
+        var focused by remember { mutableStateOf(true) }
+        val trayState = rememberTrayState()
+        val useTray = isTraySupported && background.active
+        LaunchedEffect(Unit) {
+            LiveSocket(auth, scope).start { e ->
+                // Only interrupt when the window is hidden or in the background.
+                if (e is LiveEvent.Notification && (!shown || !focused) && useTray) trayState.sendNotification(Notification(e.title.ifBlank { "websim" }, e.body.ifBlank { e.title }))
+            }
+        }
+        if (useTray) Tray(icon = trayDot, state = trayState, tooltip = "websim", onAction = { shown = true }, menu = {
+            Item("Open websim", onClick = { shown = true })
+            Item("Quit", onClick = ::exitApplication)
+        })
         Window(
-            onCloseRequest = ::exitApplication,
+            visible = shown,
+            onCloseRequest = { if (useTray) shown = false else exitApplication() },
             title = "websim",
             state = rememberWindowState(size = DpSize(412.dp, 915.dp)),
-        ) { App(auth) }
+        ) {
+            focused = LocalWindowInfo.current.isWindowFocused
+            App(auth)
+        }
     }
 }

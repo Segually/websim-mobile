@@ -2,6 +2,7 @@ package dev.segually.websim.data
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
@@ -34,8 +35,9 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
         private set
 
     suspend fun loadPlan() {
+        runCatching { api.usage() }.onSuccess { plan = it.plan ?: "free" }
         runCatching { api.subscription() }.onSuccess { sub ->
-            plan = sub?.productCode ?: "free"
+            if (plan == null) plan = sub?.productCode ?: "free"
             planCancels = if (sub?.cancelAtPeriodEnd == true) sub.currentPeriodEnd?.let { dev.segually.websim.data.usDate(it) } else null
         }
     }
@@ -63,6 +65,11 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
             .onSuccess { builder = it; openProject = null; openProfile = null }
             .onFailure { showToast(if (remix) "Couldn't remix this project" else "Couldn't start the builder") }
         builderStarting = false
+    }
+
+    /** The site's logo link ("Go to Home", href "/"): leaves whatever page is open and shows the home feed. */
+    fun goHome() {
+        openProject = null; openProfile = null; openPage = null; builder = null
     }
 
     /** The project page currently open over the home screens, if any. */
@@ -107,6 +114,24 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
 
     suspend fun loadEmoji() {
         if (emoji.isEmpty()) runCatching { api.emojiData() }.onSuccess { emoji = it.glyphs; emojiCells = it.cells; emojiCategories = it.categories }
+    }
+
+    /** Sum of `reward_amount` over `GET /user/rewards`; the site shows the red dot on Credits only above 10. */
+    var claimable by mutableLongStateOf(0L)
+        private set
+    val hasClaimable: Boolean get() = claimable > 10
+
+    suspend fun refreshRewards() {
+        runCatching { api.rewards() }.onSuccess { list -> claimable = list.sumOf { it.rewardAmount } }
+    }
+
+    /** Applies the account socket's pushes (what the site's own handler does with them). */
+    suspend fun onLive(e: LiveEvent) {
+        when (e) {
+            is LiveEvent.Notification -> unread = e.unread
+            is LiveEvent.CreditsGranted -> refreshRewards()
+            is LiveEvent.Balance -> {}
+        }
     }
 
     suspend fun refreshUnread() {

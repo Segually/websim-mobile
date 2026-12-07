@@ -18,6 +18,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +63,7 @@ fun LoginDialog(
     error: String?,
     onDismiss: () -> Unit,
     onProvider: (AuthProvider) -> Unit,
+    onImport: ((String) -> Unit)? = null,
 ) {
     val c = WsTheme.colors
     val state = rememberDialogState(initiallyVisible = visible)
@@ -89,6 +95,7 @@ fun LoginDialog(
                         ProviderButton(AuthProvider.Google, busy, onProvider)
                         ProviderButton(AuthProvider.Discord, busy, onProvider)
                     }
+                    if (onImport != null) SessionPaste(busy, onImport)
                     if (error != null) {
                         BasicText(error, style = wsText(13f, 18f, 400, WsColors.Red500, textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth())
                     }
@@ -125,5 +132,27 @@ private fun ProviderButton(provider: AuthProvider, busy: Boolean, onClick: (Auth
     ) {
         GlyphImage(if (provider == AuthProvider.Google) WsIcons.Google else WsIcons.Discord, 21.dp)
         BasicText(provider.label, style = wsText(14f, 21f, 400, c.providerText))
+    }
+}
+
+/** Fallback where the embedded browser can't be used: paste the `sb-…-auth-token` cookie value from a signed-in browser. */
+@Composable
+private fun SessionPaste(busy: Boolean, onImport: (String) -> Unit) {
+    val c = WsTheme.colors
+    var text by remember { mutableStateOf("") }
+    val shape = RoundedCornerShape(WsRadius.AuthButton)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        BasicText("Or paste a session (the sb-…-auth-token cookie)", style = wsText(12f, 16f, 400, c.terms, textAlign = TextAlign.Center), modifier = Modifier.fillMaxWidth())
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f).height(43.dp).clip(shape).background(c.providerBg).border(1.dp, c.providerBorder, shape).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+                BasicTextField(text, { text = it }, singleLine = true, textStyle = wsText(14f, 21f, 400, c.providerText), cursorBrush = SolidColor(c.providerText), modifier = Modifier.fillMaxWidth())
+            }
+            Box(
+                Modifier.height(43.dp).alpha(if (busy || text.isBlank()) 0.6f else 1f).clip(shape).background(c.providerBg).border(1.dp, c.providerBorder, shape)
+                    .clickable(interactionSource = MutableInteractionSource(), indication = null, enabled = !busy && text.isNotBlank()) { onImport(text) }
+                    .padding(horizontal = 15.dp),
+                contentAlignment = Alignment.Center,
+            ) { BasicText("Use", style = wsText(14f, 21f, 400, c.providerText)) }
+        }
     }
 }

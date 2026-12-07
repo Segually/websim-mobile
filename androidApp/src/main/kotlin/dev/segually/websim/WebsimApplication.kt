@@ -10,10 +10,14 @@ import kotlinx.coroutines.SupervisorJob
 class WebsimApplication : Application() {
     lateinit var auth: AuthManager
         private set
+    lateinit var background: AndroidBackground
+        private set
 
     override fun onCreate() {
         super.onCreate()
-        auth = AuthManager(AndroidPlatform(this, WebLoginLauncher(this)), CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        background = AndroidBackground(this)
+        auth = AuthManager(AndroidPlatform(this, WebLoginLauncher(this), background), CoroutineScope(SupervisorJob() + Dispatchers.Default))
+        AndroidBackground.resumeIfEnabled(this)
         auth.start() // restores the stored session and refreshes it if needed
     }
 }

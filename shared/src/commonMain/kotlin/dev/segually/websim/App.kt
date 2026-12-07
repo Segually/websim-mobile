@@ -1,5 +1,7 @@
 package dev.segually.websim
 
+import kotlinx.coroutines.launch
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
@@ -63,6 +65,13 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
     val services = remember(auth) { AppServices(WebsimApi(auth), ImageLoader(auth)) }
     LaunchedEffect(signedIn?.user?.id) { services.userId = signedIn?.user?.id }
     LaunchedEffect(signedIn != null) { if (signedIn != null) showLogin = false }
+    // The account socket keeps the unread dot and the credits dot current while the app is open (as the site does).
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.compose.runtime.DisposableEffect(signedIn?.user?.id) {
+        val live = if (signedIn != null) dev.segually.websim.data.LiveSocket(auth, scope) else null
+        live?.start { e -> scope.launch { services.onLive(e) } }
+        onDispose { live?.stop() }
+    }
 
     val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
     val dir = LocalLayoutDirection.current
@@ -116,24 +125,24 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
         }
 
         services.builder?.let { info ->
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().blockInput()) {
                 dev.segually.websim.ui.screens.BuilderPage(info, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.builder = null }
             }
         }
 
         services.openProfile?.let { name ->
-            Box(Modifier.fillMaxSize().padding(end = if (landscape && state is AuthState.SignedIn) 60.dp else 0.dp)) {
+            Box(Modifier.fillMaxSize().padding(end = if (landscape && state is AuthState.SignedIn) 60.dp else 0.dp).blockInput()) {
                 dev.segually.websim.ui.screens.ProfilePage(name, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.openProfile = null }
             }
         }
         services.openProject?.let { open ->
-            Box(Modifier.fillMaxSize().padding(end = if (landscape && state is AuthState.SignedIn) 60.dp else 0.dp)) {
+            Box(Modifier.fillMaxSize().padding(end = if (landscape && state is AuthState.SignedIn) 60.dp else 0.dp).blockInput()) {
                 dev.segually.websim.ui.screens.ProjectPage(open, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.openProject = null }
             }
         }
 
         services.openPage?.let { page ->
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().blockInput()) {
                 dev.segually.websim.ui.screens.SitePage(page, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.openPage = null }
             }
         }
@@ -146,6 +155,15 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
             error = signedOut?.error,
             onDismiss = { showLogin = false },
             onProvider = { auth.startLogin(it) },
+            onImport = if (auth.platform.canImportSession) ({ auth.importSession(it) }) else null,
         )
     }
 }
+
+/**
+ * A full-screen page stacked over the home screens must own every touch inside it; without a pointer handler Compose
+ * lets empty areas fall through to whatever is drawn underneath (taps on a project's image opened the card behind it).
+ * Children handle events first, so this only takes what they leave.
+ */
+internal fun androidx.compose.ui.Modifier.blockInput(): androidx.compose.ui.Modifier =
+    pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }

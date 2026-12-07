@@ -111,7 +111,7 @@ fun SignedInDesktop(
     val postScope = androidx.compose.runtime.rememberCoroutineScope()
     val posts = remember(services) { FeedPostsState(services, postScope) }
     androidx.compose.runtime.LaunchedEffect(tab) { if (tab == 1) posts.loadMore() }
-    androidx.compose.runtime.LaunchedEffect(services) { services.refreshUnread(); services.loadPlan() }
+    androidx.compose.runtime.LaunchedEffect(services) { services.refreshUnread(); services.loadPlan(); services.refreshRewards() }
     val listState = rememberLazyListState()
     LoadMoreOnEnd(listState, home.feed)
     LoadMorePostsOnEnd(listState, posts, enabled = tab == 1)
@@ -200,7 +200,7 @@ fun SignedInDesktop(
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(48.dp).padding(4.dp)) {
+                    Box(Modifier.size(48.dp).tapNoRipple { services.goHome(); panel = null }.padding(4.dp)) {
                         Image(painterResource(Res.drawable.swirl), null, Modifier.fillMaxSize().clip(CircleShape))
                     }
                     RailButton(Lucide.Bell, onClick = { toggle(PanelKind.Notifications) }, active = panel == PanelKind.Notifications, badge = { services.unreadLabel?.let { CountBadge(it, 18.dp, Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-1).dp)) } })
@@ -209,7 +209,7 @@ fun SignedInDesktop(
                     RailButton(Lucide.Plus, size = 48.dp, iconSize = 24.dp, onClick = { postScope.launch { services.startBuilder() } })
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    RailButton(Lucide.Bell, onClick = { services.openPage = "credits" }, active = services.openPage == "credits", badge = { CountBadge(null, 8.dp, Modifier.align(Alignment.TopEnd)) }, content = { LucideIcon(WsIcons.Credits, 20.dp, s.railIcon) })
+                    RailButton(Lucide.Bell, onClick = { services.openPage = "credits" }, active = services.openPage == "credits", badge = { if (services.hasClaimable) CountBadge(null, 8.dp, Modifier.align(Alignment.TopEnd)) }, content = { LucideIcon(WsIcons.Credits, 20.dp, s.railIcon) })
                     RailButton(Lucide.MessageSquare, onClick = { feedbackOpen = true })
                     RailButton(Lucide.PanelRightOpen, onClick = { panel = if (panel != null) null else lastPanel }, active = panel != null)
                     Box(Modifier.size(48.dp).tapNoRipple { menuOpen = !menuOpen }.padding(8.dp)) { ProfileAvatar(account.avatar, 32.dp) }
@@ -268,7 +268,7 @@ fun SignedInMobile(
     val postScope = androidx.compose.runtime.rememberCoroutineScope()
     val posts = remember(services) { FeedPostsState(services, postScope) }
     androidx.compose.runtime.LaunchedEffect(tab) { if (tab == 1) posts.loadMore() }
-    androidx.compose.runtime.LaunchedEffect(services) { services.refreshUnread(); services.loadPlan() }
+    androidx.compose.runtime.LaunchedEffect(services) { services.refreshUnread(); services.loadPlan(); services.refreshRewards() }
     val listState = rememberLazyListState()
     LoadMoreOnEnd(listState, home.feed)
     LoadMorePostsOnEnd(listState, posts, enabled = tab == 1)
@@ -328,7 +328,7 @@ fun SignedInMobile(
                     NavButton(Lucide.Bell, active = mobileTab == PanelKind.Notifications, onClick = { open(PanelKind.Notifications) }, badge = { services.unreadLabel?.let { CountBadge(it, 16.dp, Modifier.align(Alignment.TopEnd).offset(x = (-8).dp, y = 8.dp)) } })
                     Box(Modifier.size(56.dp).tapNoRipple { menuOpen = !menuOpen }, contentAlignment = Alignment.Center) {
                         ProfileAvatar(account.avatar, 32.dp)
-                        CountBadge(null, 8.dp, Modifier.align(Alignment.TopEnd).offset(x = (-10).dp, y = 10.dp))
+                        if (services.hasClaimable) CountBadge(null, 8.dp, Modifier.align(Alignment.TopEnd).offset(x = (-10).dp, y = 10.dp))
                     }
                 }
                 Spacer(Modifier.height(bottomInset))

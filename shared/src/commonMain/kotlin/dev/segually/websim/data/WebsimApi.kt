@@ -167,6 +167,12 @@ class WebsimApi(private val auth: AuthManager) {
 
     suspend fun linkIdentity(provider: dev.segually.websim.auth.AuthProvider): String? = auth.linkIdentity(provider)
 
+    /** Opens a link in the system browser (the desktop host does this; the Android in-app browser is login-only). */
+    fun openExternal(url: String) = auth.platform.browser.open(url)
+
+    /** The host's background-notification switch, null where unsupported. */
+    val background get() = auth.platform.background
+
     suspend fun identities(): List<String> = auth.identities()
 
     /** The Settings integration rows: `GET /openai/status`, `/tiktok/status` → `{connected}`, `/youtube/status` → `{hasAccess}`, `/builder/claude/status` → `{signed_in}`. */
@@ -355,6 +361,12 @@ class WebsimApi(private val auth: AuthManager) {
         if (!r.ok) throw ApiException(r.status, "Couldn't report (${r.status})")
     }
 
+    /** `POST /reports` `{type:"project", project_id, reason}` (site bundle, same reason keys as comments). */
+    suspend fun reportProject(projectId: String, reason: String) {
+        val r = auth.api(HttpMethod.Post, "/reports", body = buildJsonObject { put("type", "project"); put("reason", reason); put("project_id", projectId) }.toString())
+        if (!r.ok) throw ApiException(r.status, "Couldn't report (${r.status})")
+    }
+
     /** `POST` / `DELETE /projects/:id/comments/:cid/reactions` `{emoji}` (verified live with "heart"). */
     suspend fun react(projectId: String, commentId: String, emoji: String, add: Boolean) {
         val r = auth.api(if (add) HttpMethod.Post else HttpMethod.Delete, "/projects/$projectId/comments/$commentId/reactions", body = buildJsonObject { put("emoji", emoji) }.toString())
@@ -393,6 +405,12 @@ class WebsimApi(private val auth: AuthManager) {
     }
 
     /** "Mute this project" on a project notification: `DELETE /projects/:id/subscription` (`PUT` re-subscribes). */
+    /** `GET /projects/:id/subscription` → `{subscribed, notifications_capable}` (verified live). */
+    suspend fun isSubscribed(projectId: String): Boolean = runCatching {
+        val r = auth.api(HttpMethod.Get, "/projects/$projectId/subscription")
+        r.ok && ((kotlinx.serialization.json.Json.parseToJsonElement(r.body) as? kotlinx.serialization.json.JsonObject)?.get("subscribed") as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+    }.getOrDefault(false)
+
     suspend fun muteProject(projectId: String) {
         val r = auth.api(HttpMethod.Delete, "/projects/$projectId/subscription")
         if (!r.ok) throw ApiException(r.status, "Couldn't mute project (${r.status})")
@@ -497,6 +515,9 @@ class WebsimApi(private val auth: AuthManager) {
         auth.webSocket(url + (if ('?' in url) "&" else "?") + "client=app-" + kotlin.random.Random.nextInt(100000, 999999), block)
 
     /** `GET /user/subscription` — the plan behind the profile menu's "Upgrade/Manage Plan (name)". */
+    /** `GET /user/usage` — read by the site for the plan shown in Settings and the menu. */
+    suspend fun usage(): UsageResponse = get("/user/usage")
+
     suspend fun subscription(): ApiSubscription? = get<SubscriptionResponse>("/user/subscription").subscription
 
     suspend fun notifications(after: String? = null): NotificationPage =

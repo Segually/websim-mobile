@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.alpha
+import com.composables.icons.lucide.X
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -105,4 +109,45 @@ internal fun CommentMenu(comment: ApiComment, services: AppServices) {
 @Composable
 private fun Item(label: String, color: Color, onClick: () -> Unit) {
     BasicText(label, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).tapNoRipple(onClick).padding(horizontal = 12.dp, vertical = 10.dp), style = wsText(14f, 20f, 400, color))
+}
+
+/** The site's "Report <title>" dialog: pick a reason (radio list), then Report (disabled until one is chosen). */
+@Composable
+internal fun ReportProjectDialog(project: dev.segually.websim.data.ApiProject, services: AppServices, onDismiss: () -> Unit) {
+    val c = WsTheme.colors
+    val scope = rememberCoroutineScope()
+    var reason by remember { mutableStateOf<String?>(null) }
+    val shape = RoundedCornerShape(12.dp)
+    Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.width(450.dp).clip(shape).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).padding(24.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                BasicText("Report ${project.title?.takeIf { it.isNotBlank() } ?: "Untitled"}", modifier = Modifier.weight(1f), style = wsText(18f, 24f, 700, c.titleStrong))
+                Box(Modifier.size(20.dp).tapNoRipple(onDismiss), contentAlignment = Alignment.Center) { LucideIcon(Lucide.X, 16.dp, c.text) }
+            }
+            BasicText("Please select a reason for reporting this project.", modifier = Modifier.padding(top = 4.dp, bottom = 12.dp), style = wsText(14f, 20f, 400, c.muted))
+            ReportReasons.forEach { (key, label) ->
+                Row(Modifier.fillMaxWidth().tapNoRipple { reason = key }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(20.dp).border(1.dp, if (reason == key) Color(0xFF3E63DD) else Color(0xFF9CA3AF), CircleShape), contentAlignment = Alignment.Center) {
+                        if (reason == key) Box(Modifier.size(10.dp).clip(CircleShape).background(Color(0xFF3E63DD)))
+                    }
+                    BasicText(label, modifier = Modifier.padding(start = 12.dp), style = wsText(16f, 24f, 400, c.text))
+                }
+            }
+            val ready = reason != null
+            Box(
+                Modifier.padding(top = 24.dp).fillMaxWidth().height(40.dp).clip(RoundedCornerShape(6.dp))
+                    .background(if (ready) Color(0xFF3E63DD) else if (c.dark) Color(0xFF262626) else Color(0xFFF0F0F3))
+                    .tapNoRipple {
+                        val r = reason ?: return@tapNoRipple
+                        onDismiss()
+                        scope.launch {
+                            runCatching { services.api.reportProject(project.id, r) }
+                                .onSuccess { services.showToast("Report submitted") }
+                                .onFailure { services.showToast("Failed to submit report. Please try again later.") }
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) { BasicText("Report", style = wsText(15f, 22f, 500, if (ready) Color.White else Color(0xFF9CA3AF))) }
+        }
+    }
 }

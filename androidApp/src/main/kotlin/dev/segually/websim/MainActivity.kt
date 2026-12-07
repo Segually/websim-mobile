@@ -17,7 +17,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        AppVisibility.visible = true
         auth.onForeground() // timers don't tick while the device sleeps; re-check expiry now
+    }
+
+    override fun onStop() {
+        AppVisibility.visible = false
+        super.onStop()
     }
 
 }

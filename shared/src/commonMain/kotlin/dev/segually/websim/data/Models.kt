@@ -191,6 +191,18 @@ class CommentsChunk(val items: List<ApiComment>, val next: String?)
 )
 @Serializable data class SubscriptionResponse(val subscription: ApiSubscription? = null)
 
+/** `GET /user/usage` (the site's `userUsage` query): the effective plan, including gifted/test subscriptions. */
+@Serializable data class UsageResponse(
+    val subscription: ApiSubscription? = null,
+    @SerialName("gift_subscription") val giftSubscription: ApiSubscription? = null,
+    @SerialName("test_subscription") val testSubscription: ApiSubscription? = null,
+    val usage: UsagePlan? = null,
+) {
+    /** `usage.plan` is what the site schema names the plan; the subscription objects are the fallback. */
+    val plan: String? get() = usage?.plan?.takeIf { it.isNotBlank() } ?: subscription?.productCode ?: giftSubscription?.productCode ?: testSubscription?.productCode
+}
+@Serializable data class UsagePlan(val plan: String = "")
+
 /** `GET /dashboard/creator-earnings` → `{data:{projects,summary}}`. */
 @Serializable data class Earnings(
     val views: Long = 0, val onPlatformEarnings: Long = 0, val offPlatformEarnings: Long = 0, val tipEarnings: Long = 0, val totalEarnings: Long = 0,
@@ -222,6 +234,7 @@ class CommentsChunk(val items: List<ApiComment>, val next: String?)
     @SerialName("current_streak") val currentStreak: Int = 0,
     @SerialName("can_claim") val canClaim: Boolean = false,
     @SerialName("next_claim_at") val nextClaimAt: String? = null,
+    @SerialName("next_claim_amount") val nextClaimAmount: Long = 0,
 )
 @Serializable data class RewardsResponse(val rewards: List<Reward> = emptyList())
 

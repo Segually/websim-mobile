@@ -1,5 +1,6 @@
 package dev.segually.websim.ui.screens
 
+import dev.segually.websim.ui.plainGlyphs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -103,7 +104,7 @@ private fun List<Segment>.toAnnotated(ink: NoteInk, services: AppServices): Anno
         when (seg.type) {
             "link" -> withStyle(SpanStyle(color = ink.link, textDecoration = TextDecoration.Underline, fontSize = 14.sp)) { seg.children.forEach { add(it) } }
             "user" -> seg.username?.let { name -> withLink(LinkAnnotation.Clickable(name, TextLinkStyles(SpanStyle(color = ink.ink, fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline, fontSize = 16.sp))) { services.openProfileOf(name) }) { append(name) } }
-            "site" -> withStyle(SpanStyle(color = ink.ink, fontSize = 14.sp)) { append(seg.title ?: seg.id ?: "") }
+            "site" -> withStyle(SpanStyle(color = ink.ink, fontSize = 14.sp)) { append((seg.title ?: seg.id ?: "").plainGlyphs()) }
             "project" -> {
                 val id = seg.id ?: return
                 val e = services.projectCache[id]
@@ -113,7 +114,7 @@ private fun List<Segment>.toAnnotated(ink: NoteInk, services: AppServices): Anno
             "break" -> append("\n")
             "paragraph", "list_item", "document", "list" -> { seg.children.forEach { add(it) } }
             "text" -> {
-                val t = seg.text ?: return
+                val t = (seg.text ?: return).plainGlyphs()
                 if (seg.bold) withStyle(SpanStyle(color = ink.dim, fontSize = 16.sp)) { append(t) }
                 else withStyle(SpanStyle(color = ink.ink, fontSize = 14.sp)) { append(t) }
             }

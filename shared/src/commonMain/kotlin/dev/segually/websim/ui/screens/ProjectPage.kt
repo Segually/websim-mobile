@@ -44,7 +44,9 @@ import com.composables.icons.lucide.ArrowLeft
 import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.ChartNoAxesColumn
 import com.composables.icons.lucide.ChevronDown
+import com.composables.icons.lucide.Bell
 import com.composables.icons.lucide.Copy
+import com.composables.icons.lucide.EllipsisVertical
 import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Heart
@@ -188,9 +190,7 @@ private fun DesktopProject(entry: ProjectEntry, services: AppServices, like: Lik
     Row(Modifier.fillMaxSize().background(if (c.dark) Color(0xFF111111) else Color(0xFFF3F4F6)).padding(top = topInset)) {
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
             PlayerThumb(entry, services, Modifier.widthIn(max = 784.dp).fillMaxWidth().aspectRatio(4 / 3f), ContentScale.Fit)
-            Box(Modifier.align(Alignment.TopStart).padding(12.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).tapNoRipple(onClose), contentAlignment = Alignment.Center) {
-                LucideIcon(Lucide.ArrowLeft, 18.dp, Color.White)
-            }
+            DesktopProjectMenu(entry, services, Modifier.align(Alignment.TopEnd).padding(12.dp))
         }
         Box(Modifier.width(1.dp).fillMaxHeight().background(line))
         Column(Modifier.width(399.dp).fillMaxHeight().background(sidebarBg)) {
@@ -210,6 +210,16 @@ private fun DesktopProject(entry: ProjectEntry, services: AppServices, like: Lik
                             }
                         }
                     }
+                    // Shown only while you're subscribed; tapping it mutes the project and removes it (read live on the site).
+                    var subscribed by remember(p.id) { mutableStateOf(false) }
+                    val muteScope = androidx.compose.runtime.rememberCoroutineScope()
+                    LaunchedEffect(p.id) { subscribed = services.api.isSubscribed(p.id) }
+                    if (subscribed) Box(
+                        Modifier.padding(top = 1.dp).size(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.05f)).tapNoRipple {
+                            muteScope.launch { runCatching { services.api.muteProject(p.id) }.onSuccess { subscribed = false; services.showToast("Muted — this project can no longer notify you") }.onFailure { services.showToast("Could not mute this project") } }
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) { LucideIcon(Lucide.Bell, 16.dp, c.text) }
                     Row(
                         Modifier.padding(top = 1.dp).height(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.05f)).tapNoRipple(onLike).padding(start = 6.dp, end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -447,4 +457,35 @@ private fun MobileProject(entry: ProjectEntry, services: AppServices, like: Like
 @Composable
 private fun ActionButton(onClick: () -> Unit, content: @Composable () -> Unit) {
     Row(Modifier.height(40.dp).widthIn(min = 40.dp).tapNoRipple(onClick).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { content() }
+}
+
+/**
+ * The site's "⋮" project menu (items read live with Playwright): the ones that need no player or download are here —
+ * Copy URL, Open fullpage and Remix Project (Edit on your own project).
+ */
+@Composable
+private fun DesktopProjectMenu(entry: ProjectEntry, services: AppServices, modifier: Modifier) {
+    val c = WsTheme.colors
+    val p = entry.project ?: return
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var open by remember { mutableStateOf(false) }
+    var reporting by remember { mutableStateOf(false) }
+    val mine = services.me != null && services.me == p.createdBy?.username
+    val url = "https://websim.com/p/${p.id}"
+    Box(modifier) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).tapNoRipple { open = true }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.EllipsisVertical, 18.dp, Color.White) }
+        if (open) androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.IntOffset(0, 100), onDismissRequest = { open = false }) {
+            Column(Modifier.width(200.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(vertical = 4.dp)) {
+                @Composable fun Item(label: String, onClick: () -> Unit) = Row(Modifier.fillMaxWidth().tapNoRipple { open = false; onClick() }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BasicText(label, style = wsText(14f, 20f, 400, c.text))
+                }
+                Item("Copy URL") { clipboard.setText(androidx.compose.ui.text.AnnotatedString(url)); services.showToast("Link copied to clipboard") }
+                Item("Open fullpage") { services.api.openExternal(url) }
+                Item(if (mine) "Edit Project" else "Remix Project") { scope.launch { services.startBuilder(p.id, p.currentVersion, remix = !mine) } }
+                Item("Report project") { reporting = true }
+            }
+        }
+    }
+    if (reporting) ReportProjectDialog(p, services) { reporting = false }
 }

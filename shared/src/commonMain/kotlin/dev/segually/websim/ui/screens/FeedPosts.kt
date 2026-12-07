@@ -1,5 +1,6 @@
 package dev.segually.websim.ui.screens
 
+import dev.segually.websim.ui.plainGlyphs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
@@ -332,7 +333,7 @@ private fun AnnotatedString.Builder.appendInline(children: JsonArray?, link: Col
         val n = el as? JsonObject ?: return@forEach
         when ((n["type"] as? JsonPrimitive)?.contentOrNull) {
             "text" -> {
-                val t = (n["text"] as? JsonPrimitive)?.contentOrNull ?: return@forEach
+                val t = ((n["text"] as? JsonPrimitive)?.contentOrNull ?: return@forEach).plainGlyphs()
                 val bold = (n["bold"] as? JsonPrimitive)?.booleanOrNull == true
                 if (bold) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(t) } else append(t)
             }

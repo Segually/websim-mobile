@@ -209,7 +209,7 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
     val c = WsTheme.colors
     val name = services.userName
     val avatar = services.userAvatarBitmap
-    val plan = (services.plan ?: "free").replaceFirstChar { it.uppercase() }
+    val plan = when (val p = services.plan) { null, "free" -> "Free"; "basic" -> "Starter"; else -> p } // the site shows product_code raw, "basic" as Starter, "Free" when none
     val grey = if (c.dark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
     val shape = RoundedCornerShape(8.dp)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -338,6 +338,15 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
             Section("App Notifications")
             BasicText("Apps you've allowed to send notifications to your websim inbox.", style = wsText(14f, 20f, 400, grey))
             BasicText("Apps you allow to notify you will appear here.", modifier = Modifier.padding(top = 8.dp), style = wsText(14f, 20f, 400, grey))
+            services.api.background?.let { bg ->
+                var on by remember { mutableStateOf(bg.isEnabled()) }
+                // Android asks for permissions on its own screen, so look again when we come back.
+                LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(1000); on = bg.isEnabled() } }
+                Row(Modifier.padding(top = 12.dp).fillMaxWidth().height(30.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BasicText(bg.label, modifier = Modifier.weight(1f), style = wsText(14f, 20f, 600, c.text))
+                    Switch(on) { bg.setEnabled(it); on = if (it) bg.isEnabled() else false }
+                }
+            }
             Section("Identities")
             BasicText(if (showAll) "Show less" else "Show all", modifier = Modifier.padding(bottom = 8.dp).tapNoRipple { showAll = !showAll }, style = wsText(12f, 16f, 400, grey))
             val ruleBorder = if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB)
@@ -404,6 +413,7 @@ private fun CreditsPanel(services: AppServices, landscape: Boolean, topInset: Dp
     val shape = RoundedCornerShape(8.dp)
     val daily = rewards.firstOrNull { it.type == "daily_claim" }
     val tip = rewards.firstOrNull { it.type == "tip" }
+    val weekly = rewards.firstOrNull { it.type == "weekly_claim" }
     @Composable fun RewardRow(title: String, sub: String, amount: Long? = null, bold: Boolean = true, action: String? = null, onTap: (() -> Unit)? = null, dot: Boolean = false) {
         Box(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(shape).background(card).border(1.dp, border, shape).then(if (onTap != null) Modifier.tapNoRipple(onTap) else Modifier).padding(horizontal = 12.dp, vertical = 12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -435,11 +445,29 @@ private fun CreditsPanel(services: AppServices, landscape: Boolean, topInset: Dp
                 BasicText(balance?.let { num(it) } ?: "…", style = wsText(30f, 36f, 700, c.titleStrong))
                 LucideIcon(WsIcons.Credits, 24.dp, c.titleStrong)
             }
+            if (weekly != null) {
+                if (weekly.rewardAmount > 0) RewardRow("Weekly Plan Credits", "Claim your weekly plan credits", amount = weekly.rewardAmount, dot = true, onTap = {
+                    scope.launch {
+                        runCatching { services.api.claimReward("weekly_claim") }.onSuccess { r ->
+                            rewards = rewards.map { old -> r.firstOrNull { it.type == old.type } ?: old }
+                            services.refreshRewards()
+                            runCatching { services.api.balances() }.onSuccess { balance = it.credit + it.subscriptionCredit }
+                        }.onFailure { services.showToast("Couldn't claim credits") }
+                    }
+                })
+                else if (weekly.nextClaimAt != null) RewardRow(
+                    "Weekly Plan Credits",
+                    if (weekly.nextClaimAmount <= 0) "Maxed out · spend credits before your next grant"
+                    else "Next ${num(weekly.nextClaimAmount)} credits in " + (dev.segually.websim.data.parseInstant(weekly.nextClaimAt)?.let { untilLabel(it) } ?: ""),
+                    bold = false,
+                )
+            }
             if (daily != null) {
                 if (daily.canClaim && daily.rewardAmount > 0) RewardRow("Daily Credits", if (daily.currentStreak > 0) "Claim free credits · ${daily.currentStreak} day streak" else "Claim your free credits", amount = daily.rewardAmount, dot = true, onTap = {
                     scope.launch {
                         runCatching { services.api.claimReward("daily_claim") }.onSuccess { r ->
                             rewards = rewards.map { old -> r.firstOrNull { it.type == old.type } ?: old }
+                            services.refreshRewards()
                             runCatching { services.api.balances() }.onSuccess { balance = it.credit + it.subscriptionCredit }
                         }.onFailure { services.showToast("Couldn't claim credits") }
                     }
