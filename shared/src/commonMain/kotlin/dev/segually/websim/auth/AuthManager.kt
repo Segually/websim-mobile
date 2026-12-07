@@ -1,0 +1,306 @@
+package dev.segually.websim.auth
+
+import dev.segually.websim.platform.PlatformServices
+import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.parameter
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.URLBuilder
+import io.ktor.http.Url
+import io.ktor.http.contentType
+import io.ktor.http.isSuccess
+import io.ktor.http.parseQueryString
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlin.time.Clock
+
+/**
+ * Supabase Auth (PKCE) against websim's `hello.websim.com`, the same flow the site uses:
+ * `signInWithOAuth` for Google / Discord, then a code exchange, then silent refresh.
+ *
+ * Refresh is single-flight (Supabase rotates refresh tokens and detects reuse), runs ahead of
+ * expiry on a timer, and is re-checked against wall-clock time whenever the app returns to the
+ * foreground, since timers don't tick while the device sleeps.
+ */
+class AuthManager(
+    private val platform: PlatformServices,
+    private val scope: CoroutineScope,
+    private val http: HttpClient = defaultHttpClient(),
+    private val nowSeconds: () -> Long = { Clock.System.now().epochSeconds },
+    private val supabaseUrl: String = AuthConfig.SUPABASE_URL,
+    private val supabaseKey: String = AuthConfig.SUPABASE_KEY,
+    private val apiOrigin: String = AuthConfig.API_ORIGIN,
+    private val redirectUri: String = AuthConfig.REDIRECT_URI,
+    private val refreshMarginSeconds: Long = AuthConfig.REFRESH_MARGIN_SECONDS,
+) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val _state = MutableStateFlow<AuthState>(AuthState.Loading)
+    val state: StateFlow<AuthState> = _state.asStateFlow()
+
+    private var session: Session? = null
+    private val lock = Mutex()
+    private var refreshJob: Job? = null
+    @kotlin.concurrent.Volatile private var exchanging = false
+
+    private enum class RefreshResult { Ok, Transient, Terminal }
+
+    /** Restore a stored session (refreshing it if needed). Call once at startup. */
+    fun start() {
+        scope.launch {
+            val stored = platform.sessionStore.loadSession()?.let { runCatching { json.decodeFromString<Session>(it) }.getOrNull() }
+            if (stored == null) {
+                _state.value = AuthState.SignedOut()
+                return@launch
+            }
+            session = stored
+            publishSignedIn(stored, username = null)
+            if (stored.expiresAt - nowSeconds() <= refreshMarginSeconds) refresh(force = true)
+            if (session != null) {
+                scheduleRefresh()
+                loadProfile()
+            }
+        }
+    }
+
+    /** Call when the app returns to the foreground. */
+    fun onForeground() {
+        // Back from the browser without a callback (tab closed, provider cancelled): unstick the login UI.
+        val cur = _state.value
+        if (session == null && !exchanging && cur is AuthState.SignedOut && cur.inProgress) _state.value = AuthState.SignedOut()
+        val s = session ?: return
+        scope.launch {
+            if (s.expiresAt - nowSeconds() <= refreshMarginSeconds) refresh(force = false)
+            scheduleRefresh()
+        }
+    }
+
+    /** Opens the provider's login page in the browser. Completed by [handleRedirect]. */
+    fun startLogin(provider: AuthProvider) {
+        val verifier = Pkce.newVerifier(platform)
+        platform.sessionStore.savePkceVerifier(verifier)
+        val url = URLBuilder("$supabaseUrl/auth/v1/authorize").apply {
+            parameters.append("provider", provider.id)
+            parameters.append("redirect_to", redirectUri)
+            parameters.append("code_challenge", Pkce.challenge(verifier, platform))
+            parameters.append("code_challenge_method", "s256")
+            // The site passes these for both providers.
+            parameters.append("access_type", "offline")
+            parameters.append("prompt", "consent")
+        }.buildString()
+        _state.value = AuthState.SignedOut(inProgress = true)
+        platform.browser.open(url)
+    }
+
+    /**
+     * Whether [uri] is where the sign-in ended: the callback itself, or (if the redirect target
+     * was rejected and Supabase fell back to the site URL) any websim.com page carrying the result.
+     */
+    fun isRedirect(uri: String): Boolean {
+        val url = runCatching { Url(uri) }.getOrNull() ?: return false
+        val origin = Url(redirectUri)
+        if (url.host != origin.host) return false
+        val carriesResult = url.parameters.contains("code") || url.parameters.contains("error") ||
+            url.fragment.contains("error")
+        return carriesResult && (url.encodedPath.startsWith(origin.encodedPath) || url.encodedPath == "/")
+    }
+
+    /** Finish a login from the URL the sign-in WebView was about to load. */
+    fun handleRedirect(uri: String) {
+        if (!isRedirect(uri)) return
+        val url = Url(uri)
+        val params = url.parameters.entries().associate { it.key to it.value.first() } +
+            (url.fragment.takeIf { it.isNotEmpty() }?.let { f -> parseQueryString(f).entries().associate { it.key to it.value.first() } } ?: emptyMap())
+        val error = params["error_description"] ?: params["error"]
+        val code = params["code"]
+        if (code != null && error == null) exchanging = true
+        scope.launch {
+            when {
+                error != null -> fail(error)
+                code == null -> fail("Sign-in didn't complete.")
+                else -> exchange(code)
+            }
+        }
+    }
+
+    /** A valid access token, refreshing first if it is about to expire; null when signed out. */
+    suspend fun accessToken(): String? {
+        val s = session ?: return null
+        if (s.expiresAt - nowSeconds() <= refreshMarginSeconds) {
+            if (refresh(force = false) == RefreshResult.Terminal) return null
+        }
+        return session?.accessToken
+    }
+
+    fun signOut() {
+        val s = session
+        refreshJob?.cancel()
+        session = null
+        platform.sessionStore.clearSession()
+        platform.sessionStore.savePkceVerifier(null)
+        _state.value = AuthState.SignedOut()
+        if (s != null) scope.launch {
+            // Best effort: revoke this session server-side.
+            runCatching {
+                http.post("$supabaseUrl/auth/v1/logout") {
+                    parameter("scope", "local")
+                    header("apikey", supabaseKey)
+                    header(HttpHeaders.Authorization, "Bearer ${s.accessToken}")
+                }
+            }
+        }
+    }
+
+    // ---- internals ----
+
+    private suspend fun exchange(code: String) {
+        try { doExchange(code) } finally { exchanging = false }
+    }
+
+    private suspend fun doExchange(code: String) {
+        val verifier = platform.sessionStore.loadPkceVerifier()
+        if (verifier == null) return fail("Sign-in expired. Please try again.")
+        val response = try {
+            http.post("$supabaseUrl/auth/v1/token") {
+                parameter("grant_type", "pkce")
+                header("apikey", supabaseKey)
+                header(HttpHeaders.Authorization, "Bearer $supabaseKey")
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject { put("auth_code", code); put("code_verifier", verifier) }.toString())
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            return fail("Couldn't reach websim. Check your connection and try again.")
+        }
+        if (!response.status.isSuccess()) return fail(errorMessage(response))
+        val tokens = runCatching { json.decodeFromString<TokenResponse>(response.bodyAsText()) }.getOrNull()
+            ?: return fail("Unexpected response from websim.")
+        platform.sessionStore.savePkceVerifier(null)
+        val s = adopt(tokens)
+        publishSignedIn(s, username = null)
+        scheduleRefresh()
+        loadProfile()
+    }
+
+    /** Refreshes the session (single-flight). */
+    private suspend fun refresh(force: Boolean): RefreshResult = lock.withLock {
+        val current = session ?: return RefreshResult.Terminal
+        // Someone else may have refreshed while we waited for the lock.
+        if (!force && current.expiresAt - nowSeconds() > refreshMarginSeconds) return RefreshResult.Ok
+        val response = try {
+            http.post("$supabaseUrl/auth/v1/token") {
+                parameter("grant_type", "refresh_token")
+                header("apikey", supabaseKey)
+                header(HttpHeaders.Authorization, "Bearer $supabaseKey")
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject { put("refresh_token", current.refreshToken) }.toString())
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            return RefreshResult.Transient
+        }
+        when {
+            response.status.isSuccess() -> {
+                val tokens = runCatching { json.decodeFromString<TokenResponse>(response.bodyAsText()) }.getOrNull()
+                    ?: return RefreshResult.Transient
+                val s = adopt(tokens)
+                publishSignedIn(s, username = (state.value as? AuthState.SignedIn)?.user?.username)
+                RefreshResult.Ok
+            }
+            // The refresh token was rejected (revoked, reused, session gone): sign-in is over.
+            response.status.value in 400..499 && response.status.value != 429 -> {
+                session = null
+                platform.sessionStore.clearSession()
+                _state.value = AuthState.SignedOut(error = "Your session expired. Please sign in again.")
+                RefreshResult.Terminal
+            }
+            else -> RefreshResult.Transient
+        }
+    }
+
+    private fun scheduleRefresh() {
+        refreshJob?.cancel()
+        refreshJob = scope.launch {
+            var backoff = 15L
+            while (isActive) {
+                val s = session ?: return@launch
+                val wait = s.expiresAt - nowSeconds() - refreshMarginSeconds
+                if (wait > 0) delay(wait * 1000)
+                when (refresh(force = false)) {
+                    RefreshResult.Ok -> backoff = 15L
+                    RefreshResult.Transient -> { delay(backoff * 1000); backoff = minOf(backoff * 2, 300L) }
+                    RefreshResult.Terminal -> return@launch
+                }
+            }
+        }
+    }
+
+    private fun adopt(t: TokenResponse): Session {
+        val s = Session(
+            accessToken = t.accessToken,
+            refreshToken = t.refreshToken,
+            expiresAt = t.expiresAt ?: (nowSeconds() + t.expiresIn),
+            userId = t.user?.id ?: session?.userId.orEmpty(),
+            email = t.user?.email ?: session?.email,
+        )
+        session = s
+        platform.sessionStore.saveSession(json.encodeToString(Session.serializer(), s))
+        return s
+    }
+
+    private fun publishSignedIn(s: Session, username: String?) {
+        _state.value = AuthState.SignedIn(AuthUser(s.userId, username, s.email))
+    }
+
+    private suspend fun loadProfile() {
+        val token = accessToken() ?: return
+        val response: HttpResponse = try {
+            http.get("$apiOrigin/api/v1/user") { header(HttpHeaders.Authorization, "Bearer $token") }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            return
+        }
+        if (!response.status.isSuccess()) return
+        val user = runCatching { json.decodeFromString<ProfileResponse>(response.bodyAsText()).user }.getOrNull() ?: return
+        val s = session ?: return
+        _state.value = AuthState.SignedIn(AuthUser(user.id.ifEmpty { s.userId }, user.username, s.email))
+    }
+
+    private fun fail(message: String) {
+        platform.sessionStore.savePkceVerifier(null)
+        _state.value = AuthState.SignedOut(error = message)
+    }
+
+    private suspend fun errorMessage(response: HttpResponse): String {
+        val e = runCatching { json.decodeFromString<SupabaseError>(response.bodyAsText()) }.getOrNull()
+        return e?.errorDescription ?: e?.msg ?: e?.message ?: e?.error ?: "Sign-in failed (${response.status.value})."
+    }
+
+    companion object {
+        fun defaultHttpClient() = HttpClient {
+            expectSuccess = false
+            install(HttpTimeout) { requestTimeoutMillis = 20_000; connectTimeoutMillis = 10_000 }
+        }
+    }
+}

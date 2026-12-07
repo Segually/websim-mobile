@@ -3,6 +3,7 @@ plugins {
     alias(libs.plugins.androidKotlinMultiplatformLibrary)
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
+    alias(libs.plugins.kotlinSerialization)
 }
 
 kotlin {
@@ -10,16 +11,34 @@ kotlin {
         namespace = "dev.segually.websim.shared"
         compileSdk { version = release(37) { minorApiLevel = 1 } }
         minSdk = 27
+        androidResources { enable = true }
     }
 
     // Future targets (iOS, desktop, ...) get added here.
 
     sourceSets {
         commonMain.dependencies {
-            // Custom UI only: no Material. Foundation + UI primitives.
+            // Custom UI only: no Material. Compose primitives + the same building blocks the
+            // site uses: Lucide icons and Radix-style unstyled primitives (Compose Unstyled).
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.ui)
+            implementation(libs.compose.resources)
+            implementation(libs.composables.core)
+            implementation(libs.lucide)
+
+            api(libs.kotlinx.coroutines.core)
+            implementation(libs.kotlinx.serialization.json)
+            api(libs.ktor.client.core)
+        }
+        androidMain.dependencies {
+            implementation(libs.ktor.client.okhttp)
+            implementation(libs.kotlinx.coroutines.android)
         }
     }
+}
+
+compose.resources {
+    packageOfResClass = "dev.segually.websim.resources"
+    generateResClass = always
 }

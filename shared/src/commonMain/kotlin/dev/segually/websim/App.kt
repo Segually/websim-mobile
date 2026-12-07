@@ -1,25 +1,91 @@
 package dev.segually.websim
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalLayoutDirection
+import dev.segually.websim.auth.AuthManager
+import dev.segually.websim.auth.AuthState
+import dev.segually.websim.theme.DarkPalette
+import dev.segually.websim.theme.LightPalette
+import dev.segually.websim.theme.LocalWsPalette
+import dev.segually.websim.theme.WsTheme
+import dev.segually.websim.ui.components.UserBadge
+import dev.segually.websim.ui.screens.DesktopHome
+import dev.segually.websim.ui.screens.LoginDialog
+import dev.segually.websim.ui.screens.MobileHome
+
+/**
+ * Root. Two designs ship in the app and the layout follows orientation, not device type:
+ * portrait → the site's mobile design, landscape (phone, tablet, foldable) → its desktop design.
+ */
+@Composable
+fun App(auth: AuthManager, startWithLogin: Boolean = false, darkTheme: Boolean = isSystemInDarkTheme()) {
+    CompositionLocalProvider(LocalWsPalette provides if (darkTheme) DarkPalette else LightPalette) {
+        AppContent(auth, startWithLogin)
+    }
+}
 
 @Composable
-fun App() {
-    Box(
-        modifier = Modifier.fillMaxSize().background(Color(0xFF111111)),
-        contentAlignment = Alignment.Center,
-    ) {
-        BasicText(
-            text = "websim-mobile",
-            style = TextStyle(color = Color.White, fontSize = 24.sp),
+private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
+    val state by auth.state.collectAsState()
+    var showLogin by remember { mutableStateOf(startWithLogin) }
+
+    val signedIn = state as? AuthState.SignedIn
+    LaunchedEffect(signedIn != null) { if (signedIn != null) showLogin = false }
+
+    val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
+    val dir = LocalLayoutDirection.current
+    val account: @Composable () -> Unit = {
+        UserBadge(signedIn?.user?.username ?: signedIn?.user?.email ?: "?", onClick = { auth.signOut() })
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(WsTheme.colors.page)) {
+        val landscape = maxWidth > maxHeight
+        if (landscape) {
+            DesktopHome(
+                width = maxWidth,
+                topInset = insets.calculateTopPadding(),
+                startInset = insets.calculateLeftPadding(dir),
+                endInset = insets.calculateRightPadding(dir),
+                account = account,
+                onLogIn = { showLogin = true },
+                loggedIn = signedIn != null,
+            )
+        } else {
+            MobileHome(
+                width = maxWidth,
+                topInset = insets.calculateTopPadding(),
+                bottomInset = insets.calculateBottomPadding(),
+                account = account,
+                onLogIn = { showLogin = true },
+                loggedIn = signedIn != null,
+            )
+        }
+
+        val signedOut = state as? AuthState.SignedOut
+        LoginDialog(
+            visible = showLogin,
+            landscape = landscape,
+            busy = signedOut?.inProgress == true,
+            error = signedOut?.error,
+            onDismiss = { showLogin = false },
+            onProvider = { auth.startLogin(it) },
         )
     }
 }
