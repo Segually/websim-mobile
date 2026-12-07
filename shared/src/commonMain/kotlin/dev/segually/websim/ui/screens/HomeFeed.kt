@@ -75,7 +75,8 @@ fun LoadMoreOnEnd(listState: LazyListState, feed: PagedFeed, lead: Int = 3) {
     LaunchedEffect(listState, feed) {
         snapshotFlow {
             val info = listState.layoutInfo
-            (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - lead
-        }.collect { nearEnd -> if (nearEnd) feed.loadMore() }
+            // Paired with the item count so a page that lands while the end is still in view (wide windows show many rows) triggers the next one.
+            ((info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - lead) to info.totalItemsCount
+        }.collect { (nearEnd, _) -> if (nearEnd) feed.loadMore() }
     }
 }

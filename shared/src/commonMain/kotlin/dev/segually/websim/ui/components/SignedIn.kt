@@ -334,7 +334,7 @@ fun TopChip(selected: Boolean, range: String, onPick: (String) -> Unit) {
     var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Box {
         FilterChip(FeedChips.last(), selected, suffix = if (selected) TopRanges.first { it.first == range }.second else null) { open = true }
-        if (open) androidx.compose.ui.window.Popup(alignment = Alignment.TopStart, offset = androidx.compose.ui.unit.IntOffset(0, 80), onDismissRequest = { open = false }) {
+        if (open) dev.segually.websim.ui.components.AnchoredPopup(dev.segually.websim.ui.components.MenuSide.Start, { open = false }) {
             val shape = RoundedCornerShape(8.dp)
             Column(Modifier.popIn().width(140.dp).shadow(10.dp, shape).clip(shape).background(s.menuBgDesktop).padding(4.dp)) {
                 TopRanges.forEach { (key, label) ->
@@ -351,4 +351,36 @@ fun Modifier.popIn(): Modifier {
     val t = remember { androidx.compose.animation.core.Animatable(0f) }
     androidx.compose.runtime.LaunchedEffect(Unit) { t.animateTo(1f, tween(150, easing = SiteEase)) }
     return graphicsLayer { alpha = t.value; val sc = 0.95f + 0.05f * t.value; scaleX = sc; scaleY = sc }
+}
+
+enum class MenuSide { Start, End, Center, Beside }
+
+/**
+ * A menu anchored to the Box it is declared in: opens below the anchor (above when there is no room), edge-aligned to it,
+ * and clamped inside the window. [MenuSide.Beside] puts it next to the anchor instead (for side rails).
+ */
+@Composable
+fun AnchoredPopup(side: MenuSide, onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
+    val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 4.dp.roundToPx() }
+    val provider = remember(side, gap) {
+        object : androidx.compose.ui.window.PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize, layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize): androidx.compose.ui.unit.IntOffset {
+                val w = popupContentSize.width; val h = popupContentSize.height
+                if (side == MenuSide.Beside) {
+                    val x = if (anchorBounds.left - w - gap >= 0) anchorBounds.left - w - gap else anchorBounds.right + gap
+                    val y = (anchorBounds.bottom - h).coerceIn(0, (windowSize.height - h).coerceAtLeast(0))
+                    return androidx.compose.ui.unit.IntOffset(x.coerceIn(0, (windowSize.width - w).coerceAtLeast(0)), y)
+                }
+                val x = when (side) {
+                    MenuSide.Start -> anchorBounds.left
+                    MenuSide.End -> anchorBounds.right - w
+                    else -> anchorBounds.left + (anchorBounds.width - w) / 2
+                }.coerceIn(0, (windowSize.width - w).coerceAtLeast(0))
+                val below = anchorBounds.bottom + gap
+                val y = if (below + h <= windowSize.height) below else (anchorBounds.top - h - gap).coerceAtLeast(0)
+                return androidx.compose.ui.unit.IntOffset(x, y)
+            }
+        }
+    }
+    androidx.compose.ui.window.Popup(popupPositionProvider = provider, onDismissRequest = onDismissRequest, content = content)
 }

@@ -323,7 +323,7 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
                     BasicText("Credits", style = wsText(16f, 24f, 400, grey))
                     Box {
                         Box(Modifier.size(14.dp).tapNoRipple { creditsTip = !creditsTip }) { LucideIcon(Lucide.CircleQuestionMark, 14.dp, grey) }
-                        if (creditsTip) androidx.compose.ui.window.Popup(alignment = Alignment.BottomCenter, offset = androidx.compose.ui.unit.IntOffset(0, 160), onDismissRequest = { creditsTip = false }) {
+                        if (creditsTip) dev.segually.websim.ui.components.AnchoredPopup(dev.segually.websim.ui.components.MenuSide.Center, { creditsTip = false }) {
                             BasicText("Credits come from daily claims and rewards. Everything you create spends credits based on what it actually uses.", modifier = Modifier.widthIn(max = 240.dp).clip(RoundedCornerShape(6.dp)).background(if (c.dark) Color(0xFF27272A) else Color(0xFF18181B)).padding(horizontal = 12.dp, vertical = 8.dp), style = wsText(12f, 16f, 400, Color.White))
                         }
                     }
@@ -347,7 +347,7 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
                         BasicText(dev.segually.websim.theme.ThemeChoice.mode.replaceFirstChar { it.uppercase() }, modifier = Modifier.weight(1f), style = wsText(14f, 20f, 400, c.text))
                         LucideIcon(Lucide.ChevronDown, 16.dp, grey)
                     }
-                    if (themeMenu) androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.IntOffset(0, 80), onDismissRequest = { themeMenu = false }) {
+                    if (themeMenu) dev.segually.websim.ui.components.AnchoredPopup(dev.segually.websim.ui.components.MenuSide.End, { themeMenu = false }) {
                         Column(Modifier.popIn().width(96.dp).clip(RoundedCornerShape(6.dp)).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), RoundedCornerShape(6.dp)).padding(4.dp)) {
                             listOf("light", "dark", "auto").forEach { m ->
                                 BasicText(m.replaceFirstChar { it.uppercase() }, modifier = Modifier.fillMaxWidth().height(32.dp).tapNoRipple { dev.segually.websim.theme.ThemeChoice.mode = m; themeMenu = false }.padding(horizontal = 8.dp).wrapContentHeight(Alignment.CenterVertically), style = wsText(14f, 20f, 400, c.text))

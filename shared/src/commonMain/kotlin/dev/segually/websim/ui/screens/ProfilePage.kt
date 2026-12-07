@@ -258,7 +258,7 @@ private fun ProfileHeader(state: ProfileState, landscape: Boolean) {
                                 val a = if (pressed) (if (c.dark) 0.34f else 0.118f) else if (eh.hovered) (if (c.dark) 0.235f else 0.07f) else 0f
                                 Box(Modifier.size(24.dp).clip(RoundedCornerShape(3.dp)).siteHover(eh).background(tint.copy(alpha = a)).clickable(interactionSource = ps, indication = null) { menu = true }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.Ellipsis, 16.dp, link) }
                             }
-                            if (menu) androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.IntOffset(0, 30), onDismissRequest = { menu = false }) {
+                            if (menu) dev.segually.websim.ui.components.AnchoredPopup(dev.segually.websim.ui.components.MenuSide.End, { menu = false }) {
                                 val shape = RoundedCornerShape(8.dp)
                                 val menuScope = rememberCoroutineScope()
                                 Column(Modifier.popIn().width(128.dp).shadow(10.dp, shape).clip(shape).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), shape).padding(4.dp)) {

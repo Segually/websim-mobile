@@ -504,7 +504,7 @@ private fun DesktopProjectMenu(entry: ProjectEntry, services: AppServices, modif
     val url = "https://websim.com/p/${p.id}"
     Box(modifier) {
         Box(Modifier.size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).tapNoRipple { open = true }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.EllipsisVertical, 18.dp, Color.White) }
-        if (open) androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.IntOffset(0, 100), onDismissRequest = { open = false }) {
+        if (open) dev.segually.websim.ui.components.AnchoredPopup(dev.segually.websim.ui.components.MenuSide.End, { open = false }) {
             Column(Modifier.popIn().width(200.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(vertical = 4.dp)) {
                 @Composable fun Item(label: String, onClick: () -> Unit) = Row(Modifier.fillMaxWidth().tapNoRipple { open = false; onClick() }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BasicText(label, style = wsText(14f, 20f, 400, c.text))

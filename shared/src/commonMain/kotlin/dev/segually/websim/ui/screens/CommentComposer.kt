@@ -258,7 +258,7 @@ private fun TipPanel(target: String, balance: Long, tip: Int, onTip: (Int) -> Un
             var info by remember { mutableStateOf(false) }
             Box(Modifier.size(20.dp).tapNoRipple { info = !info }, contentAlignment = Alignment.Center) {
                 LucideIcon(Lucide.Info, 12.dp, tone(dark))
-                if (info) Popup(alignment = Alignment.TopEnd, offset = IntOffset(0, 60), onDismissRequest = { info = false }) {
+                if (info) dev.segually.websim.ui.components.AnchoredPopup(dev.segually.websim.ui.components.MenuSide.End, { info = false }) {
                     Column(Modifier.clip(RoundedCornerShape(8.dp)).background(if (dark) Color(0xFF212225) else Color.White).border(1.dp, if (dark) Color(0xFF3A3F42) else Color(0xFFE0E1E6), RoundedCornerShape(8.dp)).width(280.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         val st = wsText(12f, 15f, 400, green)
                         BasicText("Credit Tipping ♦".plainGlyphs(), style = wsText(12f, 15f, 700, green))
@@ -330,7 +330,7 @@ private fun PollDraftPanel(question: String, onQuestion: (String) -> Unit, optio
                     BasicText(DURATIONS[duration].first, style = wsText(13f, 20f, 400, if (dark) Color(0xFFD1D5DB) else Color(0xFF4B5563)))
                     LucideIcon(Lucide.ChevronDown, 14.dp, if (dark) Color(0xFFD1D5DB) else Color(0xFF4B5563))
                 }
-                if (open) Popup(alignment = Alignment.BottomEnd, offset = IntOffset(0, 0), onDismissRequest = { open = false }) {
+                if (open) dev.segually.websim.ui.components.AnchoredPopup(dev.segually.websim.ui.components.MenuSide.End, { open = false }) {
                     Column(Modifier.clip(RoundedCornerShape(8.dp)).background(if (dark) Color(0xFF212225) else Color.White).border(1.dp, if (dark) Color(0xFF3A3F42) else Color(0xFFE0E1E6), RoundedCornerShape(8.dp)).padding(4.dp)) {
                         DURATIONS.forEachIndexed { i, d ->
                             Box(Modifier.fillMaxWidth().height(32.dp).clip(RoundedCornerShape(6.dp)).tapNoRipple { onDuration(i); open = false }.padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {

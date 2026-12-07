@@ -66,7 +66,7 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
         kotlinx.coroutines.coroutineScope {
             if (projectId != null) launch { prefetchRevisions(projectId) }
             runCatching { api.builderSession(projectId, version, remix) }
-                .onSuccess { builder = it; openProject = null; openProfile = null }
+                .onSuccess { if (builder?.wsUrl != it.wsUrl) closeBuilder(); builder = it; openProject = null; openProfile = null }
                 .onFailure { showToast(if (remix) "Couldn't remix this project" else "Couldn't start the builder") }
         }
         builderStarting = false
@@ -127,7 +127,7 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
 
     /** The site's logo link ("Go to Home", href "/"): leaves whatever page is open and shows the home feed. */
     fun goHome() {
-        openProject = null; openProfile = null; openPage = null; builder = null
+        openProject = null; openProfile = null; openPage = null; closeBuilder()
     }
 
     /** The project page currently open over the home screens, if any. */
@@ -135,6 +135,29 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
     /** The project page's pinned sidebar tab (rail buttons); null = sidebar hidden. */
     var projectTab by mutableStateOf<String?>("comments")
     val visitedTabs = androidx.compose.runtime.mutableStateListOf<String>()
+
+    var profileMenuOpen by mutableStateOf(false)
+    var feedbackOpen by mutableStateOf(false)
+
+    /** A scope that lives as long as the app UI (set by App), for work that mutates UI state and must outlive a page. */
+    var uiScope: kotlinx.coroutines.CoroutineScope? = null
+
+    private val builderChats = HashMap<String, BuilderChat>()
+
+    /** The agent connection for a builder session: created once and kept connected until the builder is closed, whatever page is shown over it. */
+    fun builderChat(info: BuilderInfo): BuilderChat = builderChats.getOrPut(info.wsUrl) {
+        BuilderChat(api, uiScope ?: appScope, info).also { it.start() }
+    }
+
+    /** Leaves the builder for good: the agent connection is dropped. */
+    fun closeBuilder() {
+        builder = null
+        builderChats.values.forEach { it.stop() }
+        builderChats.clear()
+    }
+
+    /** Outlives any composable, for requests that must finish after their row leaves the screen. */
+    val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
 
     /** Comments deleted this session; every list hides them. */
     val deletedComments = androidx.compose.runtime.mutableStateListOf<String>()

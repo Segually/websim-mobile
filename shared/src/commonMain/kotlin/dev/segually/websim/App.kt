@@ -68,6 +68,7 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
     LaunchedEffect(signedIn != null) { if (signedIn != null) showLogin = false }
     // The account socket keeps the unread dot and the credits dot current while the app is open (as the site does).
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    services.uiScope = scope
     androidx.compose.runtime.DisposableEffect(signedIn?.user?.id) {
         val live = if (signedIn != null) dev.segually.websim.data.LiveSocket(auth, scope) else null
         live?.start { e -> scope.launch { services.onLive(e) } }
@@ -133,7 +134,7 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
         services.builder?.let { info ->
             Box(Modifier.fillMaxSize().padding(end = if (landscape && state is AuthState.SignedIn) 60.dp else 0.dp).blockInput()) {
                 androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.screens.LocalVideoCovered provides (hasProfile || hasProject || hasPage)) {
-                dev.segually.websim.ui.screens.BuilderPage(info, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.builder = null }
+                dev.segually.websim.ui.screens.BuilderPage(info, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.closeBuilder() }
                 }
             }
         }
@@ -158,6 +159,8 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
                 dev.segually.websim.ui.screens.SitePage(page, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.openPage = null }
             }
         }
+
+        if (account != null) dev.segually.websim.ui.screens.ProfileOverlay(services, account, mobile = !landscape, endInset = insets.calculateRightPadding(dir), bottomInset = insets.calculateBottomPadding())
 
         // Toasts sit above every page, so one raised from a project, the builder or a dialog is never hidden under it.
         if (account != null) {

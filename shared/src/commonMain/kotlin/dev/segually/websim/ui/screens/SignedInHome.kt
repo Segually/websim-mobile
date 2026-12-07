@@ -121,7 +121,7 @@ fun SignedInDesktop(
 ) {
     val c = WsTheme.colors
     val s = WsTheme.signedIn
-    var menuOpen by remember { mutableStateOf(false) }
+    var menuOpenUnused by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
     val home = rememberHomeFeed(services, mobile = false)
     val postScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -132,7 +132,7 @@ fun SignedInDesktop(
     LoadMoreOnEnd(listState, home.feed)
     LoadMorePostsOnEnd(listState, posts, enabled = tab == 1)
     val railWidth = 60.dp
-    var feedbackOpen by remember { mutableStateOf(false) }
+    
     var panel by remember { mutableStateOf<PanelKind?>(null) }
     var lastPanel by remember { mutableStateOf(PanelKind.Projects) }
     fun toggle(k: PanelKind) { panel = if (panel == k) null else k; lastPanel = k }
@@ -240,30 +240,15 @@ fun SignedInDesktop(
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     RailButton(Lucide.Bell, onClick = { services.openPage = "credits" }, active = services.openPage == "credits", badge = { if (services.hasClaimable) CountBadge(null, 8.dp, Modifier.align(Alignment.TopEnd)) }, content = { LucideIcon(WsIcons.Credits, 20.dp, s.railIcon) })
-                    RailButton(Lucide.MessageSquare, onClick = { feedbackOpen = true })
+                    RailButton(Lucide.MessageSquare, onClick = { services.feedbackOpen = true })
                     RailButton(Lucide.PanelRightOpen, onClick = { panel = if (panel != null) null else lastPanel }, active = panel != null)
                     val pv = dev.segually.websim.ui.components.rememberSiteHover(0)
-                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(4.8.dp)).siteHover(pv).background(pv.color(Color.Transparent, if (WsTheme.colors.dark) Color(0xFF262626) else Color(0xFFF3F4F6))).tapNoRipple { menuOpen = !menuOpen }.padding(8.dp)) { ProfileAvatar(account.avatar, 32.dp) } // site: rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800
+                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(4.8.dp)).siteHover(pv).background(pv.color(Color.Transparent, if (WsTheme.colors.dark) Color(0xFF262626) else Color(0xFFF3F4F6))).tapNoRipple { services.profileMenuOpen = !services.profileMenuOpen }.padding(8.dp)) { ProfileAvatar(account.avatar, 32.dp) } // site: rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800
                 }
             }
             }
         }
 
-        androidx.compose.animation.AnimatedVisibility(menuOpen, Modifier.fillMaxSize(), enter = androidx.compose.animation.fadeIn(tween(150)) + androidx.compose.animation.scaleIn(tween(150, easing = dev.segually.websim.ui.components.SiteEase), initialScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)), exit = androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.scaleOut(tween(120), targetScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f))) {
-   Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().tapNoRipple { menuOpen = false })
-            ProfileMenu(
-                account.username, account.avatar, mobile = false,
-                onLogout = { menuOpen = false; account.onLogout() },
-                onFeedback = { menuOpen = false; feedbackOpen = true },
-                onProfile = { menuOpen = false; services.openProfileOf(account.username) },
-                onEntry = { menuOpen = false; services.userName = account.username; services.userAvatarBitmap = account.avatar; services.openPage = when (it) { "Creator Dashboard" -> "creator"; "Upgrade Plan", "Manage Plan" -> "plan"; "Settings" -> "settings"; "Credits" -> "credits"; else -> null } },
-                plan = services.plan, planCancels = services.planCancels,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = railWidth + endInset + 1.5.dp, bottom = 10.dp + bottomInset),
-            )
-        }
-        }
-        if (feedbackOpen) FeedbackDialog(services, mobile = false, onDismiss = { feedbackOpen = false })
     }
 }
 
@@ -290,12 +275,12 @@ fun SignedInMobile(
 ) {
     val c = WsTheme.colors
     val s = WsTheme.signedIn
-    var menuOpen by remember { mutableStateOf(false) }
+    var menuOpenUnused by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
     var searchOpen by remember { mutableStateOf(false) }
     var mobileTab by remember { mutableStateOf<PanelKind?>(null) }
-    var feedbackOpen by remember { mutableStateOf(false) }
-    fun open(k: PanelKind?) { mobileTab = k; if (k != null) menuOpen = false }
+    
+    fun open(k: PanelKind?) { mobileTab = k; if (k != null) services.profileMenuOpen = false }
     val home = rememberHomeFeed(services, mobile = true)
     val postScope = androidx.compose.runtime.rememberCoroutineScope()
     val posts = remember(services) { FeedPostsState(services, postScope) }
@@ -359,7 +344,7 @@ fun SignedInMobile(
                     NavButton(Lucide.Folder, active = mobileTab == PanelKind.Projects, onClick = { open(PanelKind.Projects) })
                     NavButton(Lucide.SquarePlus, active = false, onClick = { postScope.launch { services.startBuilder() } })
                     NavButton(Lucide.Bell, active = mobileTab == PanelKind.Notifications, onClick = { open(PanelKind.Notifications) }, badge = { services.unreadLabel?.let { CountBadge(it, 16.dp, Modifier.align(Alignment.TopEnd).offset(x = (-8).dp, y = 8.dp)) } })
-                    Box(Modifier.size(56.dp).tapNoRipple { menuOpen = !menuOpen }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(56.dp).tapNoRipple { services.profileMenuOpen = !services.profileMenuOpen }, contentAlignment = Alignment.Center) {
                         ProfileAvatar(account.avatar, 32.dp)
                         if (services.hasClaimable) CountBadge(null, 8.dp, Modifier.align(Alignment.TopEnd).offset(x = (-10).dp, y = 10.dp))
                     }
@@ -367,21 +352,6 @@ fun SignedInMobile(
                 Spacer(Modifier.height(bottomInset))
             }
         }
-        androidx.compose.animation.AnimatedVisibility(menuOpen, Modifier.fillMaxSize(), enter = androidx.compose.animation.fadeIn(tween(150)) + androidx.compose.animation.scaleIn(tween(150, easing = dev.segually.websim.ui.components.SiteEase), initialScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)), exit = androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.scaleOut(tween(120), targetScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f))) {
-   Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().tapNoRipple { menuOpen = false })
-            ProfileMenu(
-                account.username, account.avatar, mobile = true,
-                onLogout = { menuOpen = false; account.onLogout() },
-                onFeedback = { menuOpen = false; feedbackOpen = true },
-                onProfile = { menuOpen = false; services.openProfileOf(account.username) },
-                onEntry = { menuOpen = false; services.userName = account.username; services.userAvatarBitmap = account.avatar; services.openPage = when (it) { "Creator Dashboard" -> "creator"; "Upgrade Plan", "Manage Plan" -> "plan"; "Settings" -> "settings"; "Credits" -> "credits"; else -> null } },
-                plan = services.plan, planCancels = services.planCancels,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 13.dp, bottom = 68.dp + bottomInset),
-            )
-        }
-        }
-        if (feedbackOpen) FeedbackDialog(services, mobile = true, onDismiss = { feedbackOpen = false })
     }
 }
 
@@ -426,4 +396,27 @@ private fun MobileSearchBar(value: String, onChange: (String) -> Unit, onCancel:
         }
         BasicText("Cancel", modifier = Modifier.tapNoRipple(onCancel), style = wsText(14f, 20f, 600, if (c.dark) androidx.compose.ui.graphics.Color(0xFF60A5FA) else androidx.compose.ui.graphics.Color(0xFF2563EB)))
     }
+}
+
+
+/** The profile menu and Feedback dialog, drawn above every page (project, builder, profile, site pages) so the rail's avatar and feedback buttons always respond. */
+@Composable
+fun ProfileOverlay(services: AppServices, account: AccountUi, mobile: Boolean, endInset: Dp, bottomInset: Dp) {
+    val railWidth = 60.dp
+    androidx.compose.animation.AnimatedVisibility(services.profileMenuOpen, Modifier.fillMaxSize(), enter = androidx.compose.animation.fadeIn(tween(150)) + androidx.compose.animation.scaleIn(tween(150, easing = dev.segually.websim.ui.components.SiteEase), initialScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)), exit = androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.scaleOut(tween(120), targetScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f))) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().tapNoRipple { services.profileMenuOpen = false })
+            ProfileMenu(
+                account.username, account.avatar, mobile = mobile,
+                onLogout = { services.profileMenuOpen = false; account.onLogout() },
+                onFeedback = { services.profileMenuOpen = false; services.feedbackOpen = true },
+                onProfile = { services.profileMenuOpen = false; services.openProfileOf(account.username) },
+                onEntry = { services.profileMenuOpen = false; services.userName = account.username; services.userAvatarBitmap = account.avatar; services.openPage = when (it) { "Creator Dashboard" -> "creator"; "Upgrade Plan", "Manage Plan" -> "plan"; "Settings" -> "settings"; "Credits" -> "credits"; else -> null } },
+                plan = services.plan, planCancels = services.planCancels,
+                modifier = if (mobile) Modifier.align(Alignment.BottomEnd).padding(end = 13.dp, bottom = 68.dp + bottomInset)
+                else Modifier.align(Alignment.BottomEnd).padding(end = railWidth + endInset + 1.5.dp, bottom = 10.dp + bottomInset),
+            )
+        }
+    }
+    if (services.feedbackOpen) FeedbackDialog(services, mobile = mobile, onDismiss = { services.feedbackOpen = false })
 }

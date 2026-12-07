@@ -84,8 +84,7 @@ import dev.segually.websim.ui.components.enterToSubmit
 fun BuilderPage(info: BuilderInfo, services: AppServices, landscape: Boolean, topInset: Dp, bottomInset: Dp, onClose: () -> Unit) {
     val c = WsTheme.colors
     val scope = rememberCoroutineScope()
-    val chat = remember(info) { BuilderChat(services.api, scope, info) }
-    DisposableEffect(chat) { chat.start(); onDispose { chat.stop() } }
+    val chat = remember(info) { services.builderChat(info) }
     LaunchedEffect(chat) { services.ensureProject(info.projectId); services.projectCache[info.projectId]?.project?.currentVersion?.let { chat.adopt(it) } }
     var tab by remember { mutableStateOf("build") }
     val bg = if (c.dark) Color(0xFF09090B) else Color(0xFFF4F4F5)
@@ -226,7 +225,7 @@ private fun ChatPane(chat: BuilderChat, services: AppServices) {
                                 if (m.text.isNotEmpty()) BasicText(m.text, style = wsText(15f, 24f, 400, c.text))
                             }
                         }
-                        is ChatMsg.Agent -> BasicText(m.text, style = wsText(15f, 24f, 400, c.text))
+                        is ChatMsg.Agent -> dev.segually.websim.ui.components.MarkdownText(m.text, Modifier.fillMaxWidth(), c.text)
                         is ChatMsg.Thought -> {
                             var open by remember(i) { mutableStateOf(false) }
                             Column(Modifier.fillMaxWidth().tapNoRipple { open = !open }) {
@@ -374,7 +373,7 @@ private fun VersionMenu(chat: BuilderChat, services: AppServices, r: dev.seguall
     val grey = if (c.dark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
     Box {
         Box(Modifier.size(28.dp).tapNoRipple { open = true }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.EllipsisVertical, 16.dp, grey) }
-        if (open) androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, onDismissRequest = { open = false; confirm = false }) {
+        if (open) dev.segually.websim.ui.components.AnchoredPopup(dev.segually.websim.ui.components.MenuSide.End, { open = false; confirm = false }) {
             Column(Modifier.popIn().width(180.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF262626) else Color.White).border(1.dp, if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(vertical = 4.dp)) {
                 @Composable fun Item(label: String, color: Color = c.text, onClick: () -> Unit) = BasicText(label, modifier = Modifier.fillMaxWidth().tapNoRipple(onClick).padding(horizontal = 12.dp, vertical = 8.dp), style = wsText(14f, 20f, 400, color))
                 if (!confirm) {
@@ -428,7 +427,7 @@ internal fun ProjectSettingsPane(chat: BuilderChat, services: AppServices, onClo
                 BasicText(current, modifier = Modifier.weight(1f), style = wsText(14f, 20f, 400, c.text))
                 LucideIcon(Lucide.ChevronDown, 16.dp, grey)
             }
-            if (menu == key) androidx.compose.ui.window.Popup(onDismissRequest = { menu = null }, offset = androidx.compose.ui.unit.IntOffset(0, 100)) {
+            if (menu == key) dev.segually.websim.ui.components.AnchoredPopup(dev.segually.websim.ui.components.MenuSide.Start, { menu = null }) {
                 Column(Modifier.popIn().width(300.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF262626) else Color.White).border(1.dp, line, RoundedCornerShape(8.dp)).padding(vertical = 4.dp)) {
                     options.forEach { (label, sub, act) -> Row(Modifier.fillMaxWidth().tapNoRipple { menu = null; act() }.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         BasicText(label, style = wsText(14f, 20f, 500, c.text)); BasicText(sub, style = wsText(12f, 16f, 400, grey))
@@ -550,7 +549,7 @@ internal fun AssetsPane(chat: BuilderChat, services: AppServices) {
                     Row(Modifier.height(34.dp).clip(CircleShape).border(1.dp, if (kinds.isNotEmpty()) Color.Transparent else border, CircleShape).background(if (kinds.isNotEmpty()) (if (c.dark) Color(0xFF262626) else Color(0xFFF3F4F6)) else Color.Transparent).tapNoRipple { filtersOpen = !filtersOpen }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         BasicText("Filters" + if (kinds.isNotEmpty()) " (${kinds.size})" else "", style = wsText(14f, 20f, 400, c.text))
                     }
-                    if (filtersOpen) androidx.compose.ui.window.Popup(alignment = Alignment.TopStart, offset = androidx.compose.ui.unit.IntOffset(0, with(androidx.compose.ui.platform.LocalDensity.current) { 38.dp.roundToPx() }), onDismissRequest = { filtersOpen = false }) {
+                    if (filtersOpen) dev.segually.websim.ui.components.AnchoredPopup(dev.segually.websim.ui.components.MenuSide.Start, { filtersOpen = false }) {
                         Column(Modifier.popIn().width(180.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF262626) else Color.White).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(vertical = 4.dp)) {
                             present.forEach { k ->
                                 val on = k in kinds
@@ -692,7 +691,7 @@ private fun AgentPicker(chat: BuilderChat, services: AppServices) {
             BasicText(label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 128.dp), style = wsText(12f, 16f, 400, grey))
             LucideIcon(Lucide.ChevronDown, 12.dp, grey)
         }
-        if (open) androidx.compose.ui.window.Popup(alignment = Alignment.BottomEnd, offset = androidx.compose.ui.unit.IntOffset(0, -80), onDismissRequest = { open = false }) {
+        if (open) dev.segually.websim.ui.components.AnchoredPopup(dev.segually.websim.ui.components.MenuSide.End, { open = false }) {
             Column(Modifier.popIn().width(220.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF171717) else Color.White).border(1.dp, if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(4.dp)) {
                 options.forEach { o ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(if (o.id == current) (if (c.dark) Color(0x14FFFFFF) else Color(0xFFF4F4F5)) else Color.Transparent).tapNoRipple { open = false; chat.setModel(o.id) { services.showToast(it) } }.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

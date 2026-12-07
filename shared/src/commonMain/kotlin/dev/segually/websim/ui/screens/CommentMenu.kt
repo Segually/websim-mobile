@@ -67,7 +67,7 @@ internal fun CommentMenu(comment: ApiComment, services: AppServices) {
     val menuBg = if (c.dark) Color(0xFF1B1B1D) else Color.White
     Box {
         Box(Modifier.size(24.dp).tapNoRipple { open = true }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.Ellipsis, 16.dp, c.text) }
-        if (open) Popup(alignment = Alignment.TopEnd, offset = IntOffset(0, 30), onDismissRequest = { open = false }) {
+        if (open) dev.segually.websim.ui.components.AnchoredPopup(dev.segually.websim.ui.components.MenuSide.End, { open = false }) {
             val shape = RoundedCornerShape(8.dp)
             Column(Modifier.popIn().width(180.dp).shadow(10.dp, shape).clip(shape).background(menuBg).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), shape).padding(4.dp)) {
                 Item("Copy link", c.text) {
@@ -81,7 +81,7 @@ internal fun CommentMenu(comment: ApiComment, services: AppServices) {
                     val pid = comment.projectId
                     if (pid != null) {
                         services.deletedComments += comment.id
-                        scope.launch {
+                        services.appScope.launch {
                             runCatching { services.api.deleteComment(pid, comment.id) }
                                 .onFailure { services.deletedComments -= comment.id; services.showToast("Couldn't delete comment") }
                         }
