@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -57,14 +58,21 @@ fun RealStatPill(views: Long, likes: Long, modifier: Modifier = Modifier) {
 
 /** Project thumbnail with the site's `object-cover object-top` crop. */
 @Composable
-fun ProjectCardThumb(entry: ProjectEntry, loader: ImageLoader, modifier: Modifier = Modifier, showStats: Boolean = true) {
+fun ProjectCardThumb(
+    entry: ProjectEntry,
+    loader: ImageLoader,
+    modifier: Modifier = Modifier,
+    showStats: Boolean = true,
+    radius: Dp = WsRadius.Card,
+    borderColor: Color = Color.Unspecified,
+) {
     val c = WsTheme.colors
-    val shape = RoundedCornerShape(WsRadius.Card)
+    val shape = RoundedCornerShape(radius)
     val src = entry.thumbnailSource
     val image = rememberImage(loader, src?.let { loader.thumbnailUrl(it) })
-    Box(modifier.clip(shape).background(c.thumbBg).border(1.dp, c.thumbBorder, shape)) {
+    Box(modifier.clip(shape).background(c.thumbBg).border(1.dp, if (borderColor.isSpecified) borderColor else c.thumbBorder, shape)) {
         if (image != null) {
-            Image(image, null, Modifier.fillMaxSize().padding(1.dp).clip(RoundedCornerShape(WsRadius.Card - 1.dp)), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+            Image(image, null, Modifier.fillMaxSize().padding(1.dp).clip(RoundedCornerShape((radius - 1.dp).coerceAtLeast(0.dp))), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
         }
         if (showStats) {
             val s = entry.project?.stats

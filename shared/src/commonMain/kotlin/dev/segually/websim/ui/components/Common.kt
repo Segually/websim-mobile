@@ -40,7 +40,6 @@ import com.composables.icons.lucide.Lucide
 import com.composables.icons.lucide.Plus
 import com.composables.icons.lucide.Search
 import com.composables.icons.lucide.TrendingUp
-import dev.segually.websim.data.MockProject
 import dev.segually.websim.theme.WsColors
 import dev.segually.websim.theme.WsRadius
 import dev.segually.websim.theme.WsTheme
@@ -68,64 +67,6 @@ fun StatPill(views: String, likes: String?, modifier: Modifier = Modifier) {
                 BasicText(likes, style = wsText(12f, 16f, 600, Color.White))
             }
         }
-    }
-}
-
-/** Project thumbnail: bordered card with a stat pill in the corner. Gradient stands in for the screenshot. */
-@Composable
-fun ProjectThumb(
-    project: MockProject,
-    modifier: Modifier = Modifier,
-    radius: Dp = WsRadius.Card,
-    borderColor: Color = Color.Unspecified,
-    showStats: Boolean = true,
-) {
-    val c = WsTheme.colors
-    val border = if (borderColor.isSpecified) borderColor else c.thumbBorder
-    val outer: Shape = RoundedCornerShape(radius)
-    val inner: Shape = RoundedCornerShape((radius - 1.dp).coerceAtLeast(0.dp))
-    Box(modifier.clip(outer).background(c.thumbBg).border(1.dp, border, outer)) {
-        Box(Modifier.fillMaxSize().padding(1.dp).clip(inner).background(Brush.verticalGradient(listOf(project.top, project.bottom))))
-        if (showStats) {
-            StatPill(project.views, project.likes, Modifier.align(Alignment.BottomEnd).padding(5.dp))
-        }
-    }
-}
-
-@Composable
-fun Avatar(project: MockProject, size: Dp, modifier: Modifier = Modifier) {
-    Box(
-        modifier.size(size).border(1.dp, WsTheme.colors.avatarBorder, CircleShape).padding(1.dp).clip(CircleShape)
-            .background(Brush.linearGradient(listOf(project.top, project.bottom))),
-    )
-}
-
-/** Title + @handle under a thumbnail (carousel / desktop grid). */
-@Composable
-fun ProjectCaption(project: MockProject, titleSize: Float = 15f, titleLine: Float = 18.75f, weight: Int = 600, titleColor: Color = Color.Unspecified, avatarSize: Dp = 32.dp, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().padding(top = 6.dp, start = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Avatar(project, avatarSize)
-        Column(Modifier.weight(1f)) {
-            BasicText(project.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(titleSize, titleLine, weight, if (titleColor.isSpecified) titleColor else WsTheme.colors.title, -0.025f))
-            BasicText("@${project.handle}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(13f, 16.25f, 400, WsTheme.colors.muted))
-        }
-    }
-}
-
-/** Compact caption used in the 2-column mobile grid. */
-@Composable
-fun CompactCaption(project: MockProject, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().padding(top = 4.dp, start = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Avatar(project, 20.dp)
-        BasicText(project.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(13f, 16.25f, 600, WsTheme.colors.title, -0.025f))
     }
 }
 

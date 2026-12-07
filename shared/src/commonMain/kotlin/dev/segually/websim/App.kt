@@ -93,6 +93,7 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
                 account = {},
                 onLogIn = { showLogin = true },
                 loggedIn = false,
+                services = services,
             )
         } else {
             MobileHome(
@@ -102,6 +103,7 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
                 account = {},
                 onLogIn = { showLogin = true },
                 loggedIn = false,
+                services = services,
             )
         }
 

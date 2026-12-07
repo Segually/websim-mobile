@@ -118,3 +118,34 @@ fun compactCount(n: Long): String = when {
     n >= 1_000 -> "${(kotlin.math.round(n / 100.0) / 10.0)}k"
     else -> n.toString()
 }
+
+/** `GET /feed/posts` (the Feed tab): comments surfaced as posts, each tied to a project in `included_projects`. */
+@Serializable data class ApiEmoji(val name: String = "")
+@Serializable data class ApiReaction(val emoji: ApiEmoji = ApiEmoji(), @SerialName("user_ids") val userIds: List<String> = emptyList())
+@Serializable data class ApiPresentation(val type: String? = null, @SerialName("video_url") val videoUrl: String? = null)
+
+@Serializable
+data class ApiComment(
+    val id: String,
+    @SerialName("project_id") val projectId: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    val author: ApiUser? = null,
+    val content: kotlinx.serialization.json.JsonElement? = null,
+    val reactions: List<ApiReaction> = emptyList(),
+    @SerialName("reply_count") val replyCount: Int = 0,
+    @SerialName("post_presentation") val presentation: ApiPresentation? = null,
+    val deleted: Boolean = false,
+)
+
+@Serializable data class PostEntry(val comment: ApiComment)
+@Serializable data class PostsResponse(
+    val data: List<PostEntry> = emptyList(),
+    @SerialName("included_projects") val includedProjects: List<ProjectEntry> = emptyList(),
+    val meta: PageMeta = PageMeta(),
+)
+
+class PostsPage(val posts: List<ApiComment>, val projects: Map<String, ProjectEntry>, val hasNext: Boolean)
+
+/** `GET /feed/merged` (signed-out hero carousel): `{type: "project", data: <entry>}` items. */
+@Serializable data class MergedItem(val type: String = "", val data: ProjectEntry? = null)
+@Serializable data class MergedResponse(val data: List<MergedItem> = emptyList())

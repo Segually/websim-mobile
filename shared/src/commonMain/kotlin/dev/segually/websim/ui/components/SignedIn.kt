@@ -150,9 +150,9 @@ private fun entries(mobile: Boolean) = buildList {
     add(MenuEntry(Lucide.LogOut, "Logout", logout = true))
 }
 
-/** The account popover. Only Logout does anything; the other entries are placeholders. */
+/** The account popover. Logout and Feedback work; the other entries are placeholders. */
 @Composable
-fun ProfileMenu(username: String, avatar: ImageBitmap?, mobile: Boolean, onLogout: () -> Unit, modifier: Modifier = Modifier) {
+fun ProfileMenu(username: String, avatar: ImageBitmap?, mobile: Boolean, onLogout: () -> Unit, modifier: Modifier = Modifier, onFeedback: () -> Unit = {}) {
     val s = WsTheme.signedIn
     val items = entries(mobile)
     if (mobile) {
@@ -171,7 +171,7 @@ fun ProfileMenu(username: String, avatar: ImageBitmap?, mobile: Boolean, onLogou
             Column(Modifier.padding(top = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items.forEach { e ->
                     Row(
-                        Modifier.fillMaxWidth().clip(shape).tapNoRipple { if (e.logout) onLogout() }.padding(horizontal = 12.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().clip(shape).tapNoRipple { if (e.logout) onLogout() else if (e.label == "Feedback") onFeedback() }.padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -200,7 +200,7 @@ fun ProfileMenu(username: String, avatar: ImageBitmap?, mobile: Boolean, onLogou
             Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items.forEach { e ->
                     Row(
-                        Modifier.fillMaxWidth().height(40.dp).tapNoRipple { if (e.logout) onLogout() }.padding(horizontal = 12.dp),
+                        Modifier.fillMaxWidth().height(40.dp).tapNoRipple { if (e.logout) onLogout() else if (e.label == "Feedback") onFeedback() }.padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

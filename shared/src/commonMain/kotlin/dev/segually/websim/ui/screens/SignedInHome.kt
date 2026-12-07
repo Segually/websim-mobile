@@ -66,7 +66,6 @@ import dev.segually.websim.theme.signedIn
 import dev.segually.websim.theme.wsText
 import dev.segually.websim.ui.LucideIcon
 import dev.segually.websim.ui.WsIcons
-import dev.segually.websim.ui.components.CompactCaption
 import dev.segually.websim.ui.components.CountBadge
 import dev.segually.websim.ui.components.CreateButton
 import dev.segually.websim.ui.components.BrandLockup
@@ -74,8 +73,6 @@ import dev.segually.websim.ui.components.FeedChips
 import dev.segually.websim.ui.components.FilterChip
 import dev.segually.websim.ui.components.ProfileAvatar
 import dev.segually.websim.ui.components.ProfileMenu
-import dev.segually.websim.ui.components.ProjectCaption
-import dev.segually.websim.ui.components.ProjectThumb
 import dev.segually.websim.ui.components.SearchPill
 import dev.segually.websim.ui.components.SegmentedControl
 import dev.segually.websim.ui.components.Wordmark
@@ -110,10 +107,15 @@ fun SignedInDesktop(
     var menuOpen by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
     val home = rememberHomeFeed(services, mobile = false)
+    val postScope = androidx.compose.runtime.rememberCoroutineScope()
+    val posts = remember(services) { FeedPostsState(services, postScope) }
+    androidx.compose.runtime.LaunchedEffect(tab) { if (tab == 1) posts.loadMore() }
     androidx.compose.runtime.LaunchedEffect(services) { services.refreshUnread() }
     val listState = rememberLazyListState()
     LoadMoreOnEnd(listState, home.feed)
+    LoadMorePostsOnEnd(listState, posts, enabled = tab == 1)
     val railWidth = 60.dp
+    var feedbackOpen by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf<PanelKind?>(null) }
     fun toggle(k: PanelKind) { panel = if (panel == k) null else k }
     val mainWidth = width - railWidth - endInset - if (panel != null) 400.dp else 0.dp
@@ -153,15 +155,18 @@ fun SignedInDesktop(
                             Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
                             Spacer(Modifier.height(12.dp))
                             Box(Modifier.padding(horizontal = 8.dp)) { SegmentedControl(tab, { tab = it }, desktop = true) }
-                            Spacer(Modifier.height(16.dp))
-                            Row(Modifier.padding(horizontal = 8.dp).fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                FeedChips.forEachIndexed { i, ch -> FilterChip(ch, selected = !home.searching && i == home.tab, live = i == FeedTab.Multiplayer.ordinal) { home.selectTab(i) } }
+                            if (tab == 0) Spacer(Modifier.height(16.dp))
+                            if (tab == 0) {
+                                Row(Modifier.padding(horizontal = 8.dp).fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    FeedChips.forEachIndexed { i, ch -> FilterChip(ch, selected = !home.searching && i == home.tab, live = i == FeedTab.Multiplayer.ordinal) { home.selectTab(i) } }
+                                }
+                                Spacer(Modifier.height(16.dp))
                             }
-                            Spacer(Modifier.height(16.dp))
                         }
                     }
                 }
-                items(home.feed.items.chunked(columns), key = { row -> row.first().project!!.id }) { row ->
+                if (tab == 1) feedPostItems(posts, services, mobile = false, account = account, sidePad = maxOf(16.dp, (mainWidth - startInset - 744.dp) / 2))
+                else items(home.feed.items.chunked(columns), key = { row -> row.first().project!!.id }) { row ->
                     Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.TopCenter) {
                         Row(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             row.forEach { e ->
@@ -174,7 +179,7 @@ fun SignedInDesktop(
                         }
                     }
                 }
-                item { FeedFooter(home.feed, home.searching, onRetry = home::retry) }
+                if (tab == 0) item { FeedFooter(home.feed, home.searching, onRetry = home::retry) }
             }
             if (panel != null) PanelFrame(Modifier.padding(top = topInset)) {
                 when (panel) {
@@ -203,7 +208,7 @@ fun SignedInDesktop(
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     RailButton(Lucide.Bell, badge = { CountBadge(null, 8.dp, Modifier.align(Alignment.TopEnd)) }, content = { LucideIcon(WsIcons.Credits, 20.dp, s.railIcon) })
-                    RailButton(Lucide.MessageSquare)
+                    RailButton(Lucide.MessageSquare, onClick = { feedbackOpen = true })
                     RailButton(Lucide.PanelRightOpen)
                     Box(Modifier.size(48.dp).tapNoRipple { menuOpen = !menuOpen }.padding(8.dp)) { ProfileAvatar(account.avatar, 32.dp) }
                 }
@@ -216,9 +221,12 @@ fun SignedInDesktop(
             ProfileMenu(
                 account.username, account.avatar, mobile = false,
                 onLogout = { menuOpen = false; account.onLogout() },
+                onFeedback = { menuOpen = false; feedbackOpen = true },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = railWidth + endInset + 1.5.dp, bottom = 10.dp + bottomInset),
             )
         }
+        if (feedbackOpen) FeedbackDialog(services, mobile = false, onDismiss = { feedbackOpen = false })
+        ToastHost(services, mobile = false, rightOffset = railWidth + endInset, modifier = Modifier.align(Alignment.BottomEnd))
     }
 }
 
@@ -249,11 +257,16 @@ fun SignedInMobile(
     var tab by remember { mutableIntStateOf(0) }
     var searchOpen by remember { mutableStateOf(false) }
     var mobileTab by remember { mutableStateOf<PanelKind?>(null) }
+    var feedbackOpen by remember { mutableStateOf(false) }
     fun open(k: PanelKind?) { mobileTab = k; if (k != null) menuOpen = false }
     val home = rememberHomeFeed(services, mobile = true)
+    val postScope = androidx.compose.runtime.rememberCoroutineScope()
+    val posts = remember(services) { FeedPostsState(services, postScope) }
+    androidx.compose.runtime.LaunchedEffect(tab) { if (tab == 1) posts.loadMore() }
     androidx.compose.runtime.LaunchedEffect(services) { services.refreshUnread() }
     val listState = rememberLazyListState()
     LoadMoreOnEnd(listState, home.feed)
+    LoadMorePostsOnEnd(listState, posts, enabled = tab == 1)
 
     Box(Modifier.fillMaxSize().background(c.page)) {
         Column(Modifier.fillMaxSize()) {
@@ -282,12 +295,13 @@ fun SignedInMobile(
                         Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
                     }
                 }
-                item {
+                if (tab == 1) feedPostItems(posts, services, mobile = true, account = account, sidePad = 8.dp)
+                else item {
                     Row(Modifier.padding(top = 8.dp, bottom = 12.dp).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FeedChips.forEachIndexed { i, ch -> FilterChip(ch, selected = !home.searching && i == home.tab, live = i == FeedTab.Multiplayer.ordinal) { home.selectTab(i) } }
                     }
                 }
-                items(home.feed.items.chunked(2), key = { row -> row.first().project!!.id }) { row ->
+                if (tab == 0) items(home.feed.items.chunked(2), key = { row -> row.first().project!!.id }) { row ->
                     Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         row.forEach { e ->
                             Column(Modifier.weight(1f)) {
@@ -298,7 +312,7 @@ fun SignedInMobile(
                         if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
-                item { FeedFooter(home.feed, home.searching, onRetry = home::retry) }
+                if (tab == 0) item { FeedFooter(home.feed, home.searching, onRetry = home::retry) }
             }
             Column(Modifier.fillMaxWidth().background(c.navBg)) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(c.navBorder))
@@ -320,9 +334,12 @@ fun SignedInMobile(
             ProfileMenu(
                 account.username, account.avatar, mobile = true,
                 onLogout = { menuOpen = false; account.onLogout() },
+                onFeedback = { menuOpen = false; feedbackOpen = true },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 13.dp, bottom = 68.dp + bottomInset),
             )
         }
+        if (feedbackOpen) FeedbackDialog(services, mobile = true, onDismiss = { feedbackOpen = false })
+        ToastHost(services, mobile = true, rightOffset = 0.dp, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 56.dp + bottomInset))
     }
 }
 
