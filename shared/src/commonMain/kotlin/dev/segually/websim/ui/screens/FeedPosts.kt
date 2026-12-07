@@ -36,7 +36,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -200,11 +203,12 @@ private fun Composer(account: AccountUi, mobile: Boolean, state: FeedPostsState,
 }
 
 @Composable
-private fun PostCard(first: ApiComment, includedProject: ProjectEntry?, services: AppServices, mobile: Boolean) {
+internal fun PostCard(first: ApiComment, includedProject: ProjectEntry?, services: AppServices, mobile: Boolean) {
     val c = WsTheme.colors
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val thread = remember(first.id) { CommentThread(services, first.projectId ?: "", first.source ?: "comments").also { it.items = listOf(first) } }
     val post = thread.items?.firstOrNull() ?: first
+    if (post.id in services.deletedComments) return
     // Posts on a project: the embed comes with the response when present, otherwise it's fetched like the site's `fte` does.
     val pid = post.projectId?.takeIf { it != dev.segually.websim.data.FEED_PROJECT_ID }
     androidx.compose.runtime.LaunchedEffect(pid) { if (pid != null && includedProject == null) services.ensureProject(pid) }
@@ -215,15 +219,15 @@ private fun PostCard(first: ApiComment, includedProject: ProjectEntry?, services
     val muted = Color(0xFF6B7280)
     Box(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(shape).background(c.page).background(if (c.dark) Color(0xFF262626).copy(alpha = 0.4f) else c.page).border(1.dp, if (c.dark) Color(0xFF404040).copy(alpha = 0.7f) else Color(0xFFE5E7EB), shape)) {
         Box(Modifier.padding(start = sidePad, end = sidePad, top = 16.dp, bottom = 16.dp)) {
-            UserAvatarImage(services.images, post.author?.avatarUrl, 32.dp, Modifier.align(Alignment.TopStart))
+            UserAvatarImage(services.images, post.author?.avatarUrl, 32.dp, Modifier.align(Alignment.TopStart).tapNoRipple { services.openProfileOf(post.author?.username) })
             Column(Modifier.fillMaxWidth().padding(start = 40.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 // header
                 Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    BasicText("@${post.author?.username ?: "unknown"}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(13f, 19.5f, 600, if (c.dark) Color(0xFFA3A3A3) else Color(0xFF404040)))
+                    BasicText("@${post.author?.username ?: "unknown"}", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.tapNoRipple { services.openProfileOf(post.author?.username) }, style = wsText(13f, 19.5f, 600, if (c.dark) Color(0xFFA3A3A3) else Color(0xFF404040)))
                     if (project != null) BasicText("commented on", maxLines = 1, style = wsText(12f, 16f, 400, if (c.dark) Color(0xFF9CA3AF) else muted))
                     parseInstant(post.createdAt)?.let { BasicText(timeAgo(it), maxLines = 1, style = wsText(11f, 16.5f, 400, if (c.dark) Color(0xFF737373) else Color(0xFF9CA3AF))) }
                     Spacer(Modifier.weight(1f))
-                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { LucideIcon(Lucide.Ellipsis, 16.dp, c.text) }
+                    CommentMenu(post, services)
                 }
                 if (project != null) ProjectEmbed(project, services, Modifier.padding(top = 6.dp, bottom = 8.dp).tapNoRipple { services.openProject = project })
                 PostBody(post, services)
@@ -269,14 +273,14 @@ internal fun PostBody(post: ApiComment, services: AppServices) {
         blocks.forEach { block ->
             val node = block as? JsonObject ?: return@forEach
             val media = mutableListOf<String>()
-            val text = buildAnnotatedString { appendInline(node["children"] as? JsonArray, link, media) }
+            val text = buildAnnotatedString { appendInline(node["children"] as? JsonArray, link, media, services) }
             if (text.isNotEmpty()) BasicText(text, style = wsText(15f, 21.75f, 400, c.text))
             media.forEach { url -> PostMedia(url, services) }
         }
     }
 }
 
-private fun AnnotatedString.Builder.appendInline(children: JsonArray?, link: Color, media: MutableList<String>) {
+private fun AnnotatedString.Builder.appendInline(children: JsonArray?, link: Color, media: MutableList<String>, services: AppServices) {
     children?.forEach { el ->
         val n = el as? JsonObject ?: return@forEach
         when ((n["type"] as? JsonPrimitive)?.contentOrNull) {
@@ -285,15 +289,17 @@ private fun AnnotatedString.Builder.appendInline(children: JsonArray?, link: Col
                 val bold = (n["bold"] as? JsonPrimitive)?.booleanOrNull == true
                 if (bold) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(t) } else append(t)
             }
-            "user" -> (n["username"] as? JsonPrimitive)?.contentOrNull?.let { withStyle(SpanStyle(color = Color(0xFF3B82F6))) { append("@$it") } }
+            "user" -> (n["username"] as? JsonPrimitive)?.contentOrNull?.let { name ->
+                withLink(LinkAnnotation.Clickable(name, TextLinkStyles(SpanStyle(color = Color(0xFF3B82F6)))) { services.openProfileOf(name) }) { append("@$name") }
+            }
             "image" -> (n["url"] as? JsonPrimitive)?.contentOrNull?.let { media += it }
             "link" -> {
                 val kids = n["children"] as? JsonArray
                 val hasImage = kids?.any { ((it as? JsonObject)?.get("type") as? JsonPrimitive)?.contentOrNull == "image" } == true
-                if (hasImage) appendInline(kids, link, media)
-                else withStyle(SpanStyle(color = link, textDecoration = TextDecoration.Underline)) { appendInline(kids, link, media) }
+                if (hasImage) appendInline(kids, link, media, services)
+                else withStyle(SpanStyle(color = link, textDecoration = TextDecoration.Underline)) { appendInline(kids, link, media, services) }
             }
-            else -> appendInline(n["children"] as? JsonArray, link, media)
+            else -> appendInline(n["children"] as? JsonArray, link, media, services)
         }
     }
 }

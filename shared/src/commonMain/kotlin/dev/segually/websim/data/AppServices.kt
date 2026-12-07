@@ -50,6 +50,19 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
     /** The project page currently open over the home screens, if any. */
     var openProject by mutableStateOf<ProjectEntry?>(null)
 
+    /** Comments deleted this session; every list hides them. */
+    val deletedComments = androidx.compose.runtime.mutableStateListOf<String>()
+
+    /** Username of the profile page open over everything, if any. */
+    var openProfile by mutableStateOf<String?>(null)
+
+    /** Opens a profile (usernames, avatars, @mentions); closes the project page so the profile is what shows. */
+    fun openProfileOf(username: String?) {
+        if (username.isNullOrBlank()) return
+        openProject = null
+        openProfile = username
+    }
+
     /** The signed-in user's id (null when signed out); used to know which reactions are mine. */
     var userId by mutableStateOf<String?>(null)
 

@@ -36,7 +36,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -96,7 +99,7 @@ private fun List<Segment>.toAnnotated(ink: NoteInk, services: AppServices): Anno
     fun add(seg: Segment) {
         when (seg.type) {
             "link" -> withStyle(SpanStyle(color = ink.link, textDecoration = TextDecoration.Underline, fontSize = 14.sp)) { seg.children.forEach { add(it) } }
-            "user" -> seg.username?.let { withStyle(SpanStyle(color = ink.ink, fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline, fontSize = 16.sp)) { append(it) } }
+            "user" -> seg.username?.let { name -> withLink(LinkAnnotation.Clickable(name, TextLinkStyles(SpanStyle(color = ink.ink, fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline, fontSize = 16.sp))) { services.openProfileOf(name) }) { append(name) } }
             "site" -> withStyle(SpanStyle(color = ink.ink, fontSize = 14.sp)) { append(seg.title ?: seg.id ?: "") }
             "project" -> {
                 val id = seg.id ?: return

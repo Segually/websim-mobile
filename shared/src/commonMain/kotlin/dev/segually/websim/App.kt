@@ -1,5 +1,7 @@
 package dev.segually.websim
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -109,8 +111,13 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
             )
         }
 
+        services.openProfile?.let { name ->
+            Box(Modifier.fillMaxSize().padding(end = if (landscape && state is AuthState.SignedIn) 60.dp else 0.dp)) {
+                dev.segually.websim.ui.screens.ProfilePage(name, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.openProfile = null }
+            }
+        }
         services.openProject?.let { open ->
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().padding(end = if (landscape && state is AuthState.SignedIn) 60.dp else 0.dp)) {
                 dev.segually.websim.ui.screens.ProjectPage(open, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.openProject = null }
             }
         }

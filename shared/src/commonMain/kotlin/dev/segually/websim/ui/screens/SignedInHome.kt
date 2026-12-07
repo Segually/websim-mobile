@@ -159,7 +159,7 @@ fun SignedInDesktop(
                             if (tab == 0) Spacer(Modifier.height(16.dp))
                             if (tab == 0) {
                                 Row(Modifier.padding(horizontal = 8.dp).fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    FeedChips.forEachIndexed { i, ch -> FilterChip(ch, selected = !home.searching && i == home.tab, live = i == FeedTab.Multiplayer.ordinal) { home.selectTab(i) } }
+                                    FeedChips.forEachIndexed { i, ch -> if (i == FeedTab.Top.ordinal) dev.segually.websim.ui.components.TopChip(!home.searching && i == home.tab, home.range) { home.selectTop(it) } else FilterChip(ch, selected = !home.searching && i == home.tab, live = i == FeedTab.Multiplayer.ordinal) { home.selectTab(i) } }
                                 }
                                 Spacer(Modifier.height(16.dp))
                             }
@@ -223,6 +223,7 @@ fun SignedInDesktop(
                 account.username, account.avatar, mobile = false,
                 onLogout = { menuOpen = false; account.onLogout() },
                 onFeedback = { menuOpen = false; feedbackOpen = true },
+                onProfile = { menuOpen = false; services.openProfileOf(account.username) },
                 plan = services.plan, planCancels = services.planCancels,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = railWidth + endInset + 1.5.dp, bottom = 10.dp + bottomInset),
             )
@@ -300,7 +301,7 @@ fun SignedInMobile(
                 if (tab == 1) feedPostItems(posts, services, mobile = true, account = account, sidePad = 8.dp)
                 else item {
                     Row(Modifier.padding(top = 8.dp, bottom = 12.dp).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FeedChips.forEachIndexed { i, ch -> FilterChip(ch, selected = !home.searching && i == home.tab, live = i == FeedTab.Multiplayer.ordinal) { home.selectTab(i) } }
+                        FeedChips.forEachIndexed { i, ch -> if (i == FeedTab.Top.ordinal) dev.segually.websim.ui.components.TopChip(!home.searching && i == home.tab, home.range) { home.selectTop(it) } else FilterChip(ch, selected = !home.searching && i == home.tab, live = i == FeedTab.Multiplayer.ordinal) { home.selectTab(i) } }
                     }
                 }
                 if (tab == 0) items(home.feed.items.chunked(2), key = { row -> row.first().project!!.id }) { row ->
@@ -337,6 +338,7 @@ fun SignedInMobile(
                 account.username, account.avatar, mobile = true,
                 onLogout = { menuOpen = false; account.onLogout() },
                 onFeedback = { menuOpen = false; feedbackOpen = true },
+                onProfile = { menuOpen = false; services.openProfileOf(account.username) },
                 plan = services.plan, planCancels = services.planCancels,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 13.dp, bottom = 68.dp + bottomInset),
             )

@@ -23,16 +23,19 @@ class HomeFeedState(private val services: AppServices, private val scope: Corout
     var query by mutableStateOf(""); private set
     var feed by mutableStateOf(build(FeedTab.Hot, "")); private set
     private var applied = ""
+    /** The Top chip's time range: day, week, month or all (the site defaults to month). */
+    var range by mutableStateOf("month"); private set
 
     init { feed.loadMore() }
 
     private fun build(tab: FeedTab, q: String) = PagedFeed(scope) { cursor ->
         val offset = cursor?.toInt() ?: 0
-        if (q.isBlank()) services.api.feed(tab, mobile, offset) else services.api.search(q, offset)
+        if (q.isBlank()) services.api.feed(tab, mobile, offset, range) else services.api.search(q, offset)
     }
 
     private fun rebuild() { feed = build(FeedTab.entries[tab], applied).also { it.loadMore() } }
 
+    fun selectTop(r: String) { range = r; selectTab(FeedTab.Top.ordinal) }
     fun selectTab(i: Int) { tab = i; query = ""; applied = ""; rebuild() }
     fun typed(q: String) { query = q }
     fun applyQuery(q: String) { val t = q.trim(); if (t != applied) { applied = t; rebuild() } }

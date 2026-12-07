@@ -32,6 +32,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import com.composables.icons.lucide.ChevronDown
 import com.composables.icons.lucide.ChartColumn
 import com.composables.icons.lucide.Gem
 import com.composables.icons.lucide.House
@@ -125,7 +128,7 @@ val FeedChips = listOf(
 )
 
 @Composable
-fun FilterChip(chip: Chip, selected: Boolean, live: Boolean = false, onClick: () -> Unit) {
+fun FilterChip(chip: Chip, selected: Boolean, live: Boolean = false, suffix: String? = null, onClick: () -> Unit) {
     val s = WsTheme.signedIn
     Row(
         Modifier.height(32.dp).clip(CircleShape).background(if (selected) s.chipSelBg else s.chipBg)
@@ -135,7 +138,8 @@ fun FilterChip(chip: Chip, selected: Boolean, live: Boolean = false, onClick: ()
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LucideIcon(chip.icon, 14.dp, if (selected && live) (if (WsTheme.colors.dark) Color(0xFFF87171) else Color(0xFFEF4444)) else if (selected) s.chipSelIcon else s.chipIcon)
-        BasicText(chip.label, maxLines = 1, style = wsText(14f, 20f, 400, if (selected) s.chipSelText else s.chipText))
+        BasicText(chip.label + (suffix?.let { " · $it" } ?: ""), maxLines = 1, style = wsText(14f, 20f, 400, if (selected) s.chipSelText else s.chipText))
+        if (suffix != null) LucideIcon(Lucide.ChevronDown, 14.dp, if (selected) s.chipSelIcon else s.chipIcon)
     }
 }
 
@@ -155,7 +159,7 @@ private fun entries(mobile: Boolean, plan: String?, cancels: String?) = buildLis
 
 /** The account popover. Logout and Feedback work; the other entries are placeholders. */
 @Composable
-fun ProfileMenu(username: String, avatar: ImageBitmap?, mobile: Boolean, onLogout: () -> Unit, modifier: Modifier = Modifier, onFeedback: () -> Unit = {}, plan: String? = null, planCancels: String? = null) {
+fun ProfileMenu(username: String, avatar: ImageBitmap?, mobile: Boolean, onLogout: () -> Unit, modifier: Modifier = Modifier, onFeedback: () -> Unit = {}, onProfile: () -> Unit = {}, plan: String? = null, planCancels: String? = null) {
     val s = WsTheme.signedIn
     val items = entries(mobile, plan, planCancels)
     if (mobile) {
@@ -164,7 +168,7 @@ fun ProfileMenu(username: String, avatar: ImageBitmap?, mobile: Boolean, onLogou
             modifier.width(280.dp).shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
                 .clip(shape).background(s.menuBgMobile).border(1.dp, s.menuBorderMobile, shape).padding(4.dp),
         ) {
-            Row(Modifier.fillMaxWidth().height(68.dp).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(68.dp).tapNoRipple(onProfile).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 ProfileAvatar(avatar, 40.dp)
                 Column {
                     BasicText(username, maxLines = 1, style = wsText(16f, 24f, 500, s.menuText))
@@ -199,7 +203,7 @@ fun ProfileMenu(username: String, avatar: ImageBitmap?, mobile: Boolean, onLogou
             modifier.width(272.dp).shadow(14.dp, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
                 .clip(shape).background(s.menuBgDesktop).padding(4.dp),
         ) {
-            Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(48.dp).tapNoRipple(onProfile).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 ProfileAvatar(avatar, 32.dp)
                 BasicText("My Profile", style = wsText(16f, 24f, 400, s.menuText))
             }
@@ -214,6 +218,26 @@ fun ProfileMenu(username: String, avatar: ImageBitmap?, mobile: Boolean, onLogou
                         BasicText(e.label, style = wsText(16f, 24f, 400, s.menuText))
                         if (e.note != null) BasicText(e.note, modifier = Modifier.padding(start = 0.dp), style = wsText(12f, 16f, 400, s.menuSub))
                     }
+                }
+            }
+        }
+    }
+}
+
+private val TopRanges = listOf("day" to "Today", "week" to "Week", "month" to "Month", "all" to "All Time")
+
+/** The Top chip: opens the site's range choices (Today / Week / Month / All Time); the chip reads "Top · Month ⌄" once chosen. */
+@Composable
+fun TopChip(selected: Boolean, range: String, onPick: (String) -> Unit) {
+    val s = WsTheme.signedIn
+    var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    Box {
+        FilterChip(FeedChips.last(), selected, suffix = if (selected) TopRanges.first { it.first == range }.second else null) { open = true }
+        if (open) androidx.compose.ui.window.Popup(alignment = Alignment.TopStart, offset = androidx.compose.ui.unit.IntOffset(0, 80), onDismissRequest = { open = false }) {
+            val shape = RoundedCornerShape(8.dp)
+            Column(Modifier.width(140.dp).shadow(10.dp, shape).clip(shape).background(s.menuBgDesktop).padding(4.dp)) {
+                TopRanges.forEach { (key, label) ->
+                    BasicText(label, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).tapNoRipple { open = false; onPick(key) }.padding(horizontal = 12.dp, vertical = 8.dp), style = wsText(14f, 20f, if (selected && key == range) 600 else 400, s.menuText))
                 }
             }
         }

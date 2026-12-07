@@ -167,7 +167,7 @@ fun ProjectPage(entry: ProjectEntry, services: AppServices, landscape: Boolean, 
 }
 
 @Composable
-private fun PlayerThumb(entry: ProjectEntry, services: AppServices, modifier: Modifier, scale: ContentScale) {
+internal fun PlayerThumb(entry: ProjectEntry, services: AppServices, modifier: Modifier, scale: ContentScale) {
     val image = rememberImage(services.images, entry.thumbnailSource?.let { services.images.thumbnailUrl(it) })
     Box(modifier.background(Color(0xFFDDDDDD))) {
         if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = scale, alignment = Alignment.Center)
@@ -194,11 +194,11 @@ private fun DesktopProject(entry: ProjectEntry, services: AppServices, like: Lik
         Column(Modifier.width(399.dp).fillMaxHeight().background(sidebarBg)) {
             Column(Modifier.fillMaxWidth().background(headerBg).padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                    UserAvatarImage(services.images, p.createdBy?.avatarUrl, 40.dp)
+                    UserAvatarImage(services.images, p.createdBy?.avatarUrl, 40.dp, Modifier.tapNoRipple { services.openProfileOf(p.createdBy?.username) })
                     Column(Modifier.weight(1f)) {
                         BasicText(p.title?.takeIf { it.isNotBlank() } ?: "Untitled", maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(18f, 22.5f, 700, c.titleStrong))
                         Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            BasicText("@${p.createdBy?.username ?: ""}", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false), style = wsText(13f, 19.5f, 500, if (c.dark) Color(0xFFD1D5DB) else Color(0xFF374151)))
+                            BasicText("@${p.createdBy?.username ?: ""}", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).tapNoRipple { services.openProfileOf(p.createdBy?.username) }, style = wsText(13f, 19.5f, 500, if (c.dark) Color(0xFFD1D5DB) else Color(0xFF374151)))
                             BasicText("·", style = wsText(13f, 19.5f, 400, Color(0xFF9CA3AF)))
                             parseInstant(p.createdAt)?.let { BasicText(shortAge(it), style = wsText(13f, 19.5f, 400, Color(0xFF6B7280))) }
                             BasicText("·", style = wsText(13f, 19.5f, 400, Color(0xFF9CA3AF)))
@@ -341,14 +341,15 @@ internal fun CommentRow(comment: ApiComment, thread: CommentThread, services: Ap
     val scope = rememberCoroutineScope()
     var replying by remember { mutableStateOf(false) }
     val c = WsTheme.colors
+    if (comment.id in services.deletedComments) return
     Row(Modifier.fillMaxWidth().padding(horizontal = sidePad, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        UserAvatarImage(services.images, comment.author?.avatarUrl, 32.dp)
+        UserAvatarImage(services.images, comment.author?.avatarUrl, 32.dp, Modifier.tapNoRipple { services.openProfileOf(comment.author?.username) })
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(Modifier.fillMaxWidth().height(24.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                BasicText("@${comment.author?.username ?: "unknown"}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(13f, 19.5f, 600, if (c.dark) Color(0xFFD4D4D4) else Color(0xFF404040)))
+                BasicText("@${comment.author?.username ?: "unknown"}", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.tapNoRipple { services.openProfileOf(comment.author?.username) }, style = wsText(13f, 19.5f, 600, if (c.dark) Color(0xFFD4D4D4) else Color(0xFF404040)))
                 parseInstant(comment.createdAt)?.let { BasicText(timeAgo(it), maxLines = 1, style = wsText(11f, 16.5f, 400, Color(0xFF9CA3AF))) }
                 Spacer(Modifier.weight(1f))
-                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { LucideIcon(Lucide.Ellipsis, 16.dp, c.text) }
+                CommentMenu(comment, services)
             }
             PostBody(comment, services)
             Reactions(comment, services) { e -> scope.launch { thread.toggle(comment, e) } }
@@ -366,7 +367,7 @@ internal fun CommentRow(comment: ApiComment, thread: CommentThread, services: Ap
 }
 
 /** "3d" style age used in the desktop header. */
-private fun shortAge(at: kotlinx.datetime.Instant): String {
+internal fun shortAge(at: kotlinx.datetime.Instant): String {
     val s = (kotlin.time.Clock.System.now() - at).inWholeSeconds.coerceAtLeast(0)
     return when {
         s < 60 -> "${s}s"
@@ -415,7 +416,7 @@ private fun MobileProject(entry: ProjectEntry, services: AppServices, like: Like
                 }
             }
             Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                UserAvatarImage(services.images, p.createdBy?.avatarUrl, 32.dp)
+                UserAvatarImage(services.images, p.createdBy?.avatarUrl, 32.dp, Modifier.tapNoRipple { services.openProfileOf(p.createdBy?.username) })
                 BasicText(p.title?.takeIf { it.isNotBlank() } ?: "Untitled", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false), style = wsText(14f, 20f, 600, ink))
                 LucideIcon(Lucide.ChevronUp, 16.dp, ink.copy(alpha = 0.75f))
                 Spacer(Modifier.weight(1f))

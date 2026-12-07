@@ -26,10 +26,10 @@ class WebsimApi(private val auth: AuthManager) {
     }
 
     /** `GET /feed/trending` — the home tabs. [next] is the offset. */
-    suspend fun feed(tab: FeedTab, mobile: Boolean, offset: Int): ProjectPage {
+    suspend fun feed(tab: FeedTab, mobile: Boolean, offset: Int, range: String = tab.range): ProjectPage {
         val res = get<TrendingResponse>(
             "/feed/trending",
-            mapOf("limit" to "24", "offset" to "$offset", "feed" to if (mobile) tab.mobileFeed else tab.desktopFeed, "range" to tab.range),
+            mapOf("limit" to "24", "offset" to "$offset", "feed" to if (mobile) tab.mobileFeed else tab.desktopFeed, "range" to range),
         )
         val items = res.feed.data.filter { it.project != null }
         return ProjectPage(items, if (res.feed.meta.hasNextPage) "${offset + res.feed.data.size}" else null)
@@ -111,6 +111,52 @@ class WebsimApi(private val auth: AuthManager) {
     suspend fun user(username: String): ApiUser = get<UserResponse>("/users/${username.encodeURLPathPart()}").user
 
     /** A Feed-tab post: the site posts a comment with `source: "comments"` on its fixed feed project. */
+    /** `GET /users/:user/stats` (followers, following, views). */
+    suspend fun userStats(username: String): UserStats = get<UserStatsResponse>("/users/${username.encodeURLPathPart()}/stats").stats
+
+    /** `GET /users/:user/projects` (the profile's Projects tab; cursor paged, 28 at a time). */
+    suspend fun userProjects(username: String, after: String?): ProjectPage {
+        val q = buildMap { put("has_site", "true"); put("posted", "true"); put("first", "28"); put("sort_by", "updated_at"); if (after != null) put("after", after) }
+        val res = get<UserProjectsResponse>("/users/${username.encodeURLPathPart()}/projects", q)
+        return ProjectPage(res.projects.data.filter { it.project != null }, res.projects.meta.endCursor.takeIf { res.projects.meta.hasNextPage })
+    }
+
+    /** `GET /users/:user/likes` (the profile's Likes tab). */
+    suspend fun userLikes(username: String, after: String?): ProjectPage {
+        val q = buildMap { put("first", "20"); if (after != null) put("after", after) }
+        val res = get<LikesResponse>("/users/${username.encodeURLPathPart()}/likes", q)
+        return ProjectPage(res.likes.data.filter { it.project != null }, res.likes.meta.endCursor.takeIf { res.likes.meta.hasNextPage })
+    }
+
+    /** `GET /feed/posts?sort=user&username=` (the profile's Posts tab). */
+    suspend fun userPosts(username: String, offset: Int): PostsPage {
+        val res = get<PostsResponse>("/feed/posts", mapOf("limit" to "6", "offset" to "$offset", "sort" to "user", "username" to username, "include_debug_info" to "false"))
+        val projects = res.includedProjects.mapNotNull { e -> e.project?.id?.let { it to e } }.toMap()
+        return PostsPage(res.data.map { it.comment }.filter { !it.deleted }, projects, res.meta.hasNextPage)
+    }
+
+    /** Ids the signed-in user follows (`GET /users/:me/following-users`, the first 100 like the site's panel). */
+    suspend fun followingIds(userId: String): Set<String> =
+        get<FollowsResponse>("/users/$userId/following-users", mapOf("first" to "100")).data.map { it.followingId }.toSet()
+
+    /** `GET /users/:id/follower-users|following-users?first=100&include=[...]` — the lists the counts open (`included` holds the users). */
+    suspend fun followList(userId: String, followers: Boolean, after: String?): UsersPage {
+        val q = buildMap {
+            put("first", "100"); put("include", if (followers) "[\"follower\"]" else "[\"following\"]")
+            if (after != null) put("after", after)
+        }
+        val res = get<FollowsResponse>("/users/$userId/${if (followers) "follower-users" else "following-users"}", q)
+        val order = res.data.map { if (followers) it.followerId else it.followingId }
+        val byId = res.included.associateBy { it.id }
+        return UsersPage(order.mapNotNull { byId[it] }, res.meta.endCursor.takeIf { res.meta.hasNext })
+    }
+
+    /** `POST|DELETE /users/:me/following-users/:target` (found in the site's bundle). */
+    suspend fun setFollowing(me: String, target: String, follow: Boolean) {
+        val r = auth.api(if (follow) HttpMethod.Post else HttpMethod.Delete, "/users/$me/following-users/$target", emptyMap(), null)
+        if (!r.ok) throw ApiException(r.status, "follow failed (${r.status})")
+    }
+
     suspend fun postFeed(text: String): ApiComment = postComment(FEED_PROJECT_ID, text, source = "comments")
 
     /** `POST /projects/:id/comments` `{content, source:"project", parent_comment_id?, reply_to_id?}` → 201 `{comment}` (verified live). */
@@ -124,6 +170,18 @@ class WebsimApi(private val auth: AuthManager) {
         val r = auth.api(HttpMethod.Post, "/projects/$projectId/comments", body = body)
         if (!r.ok) throw ApiException(r.status, "Couldn't post comment (${r.status})")
         return json.decodeFromString<PostEntry>(r.body).comment
+    }
+
+    /** `DELETE /projects/:id/comments/:cid` → 204 (verified live). */
+    suspend fun deleteComment(projectId: String, commentId: String) {
+        val r = auth.api(HttpMethod.Delete, "/projects/$projectId/comments/$commentId")
+        if (!r.ok) throw ApiException(r.status, "Couldn't delete (${r.status})")
+    }
+
+    /** `POST /reports` `{type:"comment", reason, comment_id}` (from the site's bundle; reasons are the keys of its `W9` table). */
+    suspend fun reportComment(commentId: String, reason: String) {
+        val r = auth.api(HttpMethod.Post, "/reports", body = buildJsonObject { put("type", "comment"); put("reason", reason); put("comment_id", commentId) }.toString())
+        if (!r.ok) throw ApiException(r.status, "Couldn't report (${r.status})")
     }
 
     /** `POST` / `DELETE /projects/:id/comments/:cid/reactions` `{emoji}` (verified live with "heart"). */

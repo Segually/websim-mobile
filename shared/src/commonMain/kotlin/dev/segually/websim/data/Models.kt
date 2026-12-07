@@ -9,6 +9,8 @@ data class ApiUser(
     val id: String = "",
     val username: String? = null,
     @SerialName("avatar_url") val avatarUrl: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("discord_username") val discordUsername: String? = null,
 )
 
 @Serializable
@@ -175,3 +177,18 @@ class CommentsChunk(val items: List<ApiComment>, val next: String?)
     @SerialName("current_period_end") val currentPeriodEnd: Long? = null,
 )
 @Serializable data class SubscriptionResponse(val subscription: ApiSubscription? = null)
+
+/** `GET /users/:user/stats`. */
+@Serializable data class UserStats(
+    @SerialName("total_likes") val totalLikes: Long = 0,
+    @SerialName("total_views") val totalViews: Long = 0,
+    @SerialName("following_count") val followingCount: Long = 0,
+    @SerialName("follower_count") val followerCount: Long = 0,
+)
+@Serializable data class UserStatsResponse(val stats: UserStats = UserStats())
+
+/** `GET /users/:id/following-users` → `{data:[{following_id}], meta}`. */
+@Serializable data class FollowEdge(@SerialName("following_id") val followingId: String = "", @SerialName("follower_id") val followerId: String = "")
+@Serializable data class FollowsResponse(val data: List<FollowEdge> = emptyList(), val included: List<ApiUser> = emptyList(), val meta: FollowsMeta = FollowsMeta())
+@Serializable data class FollowsMeta(@SerialName("has_next") val hasNext: Boolean = false, @SerialName("end_cursor") val endCursor: String? = null)
+class UsersPage(val users: List<ApiUser>, val next: String?)
