@@ -224,6 +224,7 @@ fun SignedInDesktop(
                 onLogout = { menuOpen = false; account.onLogout() },
                 onFeedback = { menuOpen = false; feedbackOpen = true },
                 onProfile = { menuOpen = false; services.openProfileOf(account.username) },
+                onEntry = { menuOpen = false; services.userName = account.username; services.userAvatarBitmap = account.avatar; services.openPage = when (it) { "Creator Dashboard" -> "creator"; "Upgrade Plan", "Manage Plan" -> "plan"; "Settings" -> "settings"; else -> null } },
                 plan = services.plan, planCancels = services.planCancels,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = railWidth + endInset + 1.5.dp, bottom = 10.dp + bottomInset),
             )
@@ -339,6 +340,7 @@ fun SignedInMobile(
                 onLogout = { menuOpen = false; account.onLogout() },
                 onFeedback = { menuOpen = false; feedbackOpen = true },
                 onProfile = { menuOpen = false; services.openProfileOf(account.username) },
+                onEntry = { menuOpen = false; services.userName = account.username; services.userAvatarBitmap = account.avatar; services.openPage = when (it) { "Creator Dashboard" -> "creator"; "Upgrade Plan", "Manage Plan" -> "plan"; "Settings" -> "settings"; else -> null } },
                 plan = services.plan, planCancels = services.planCancels,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 13.dp, bottom = 68.dp + bottomInset),
             )

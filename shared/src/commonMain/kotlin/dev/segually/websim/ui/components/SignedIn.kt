@@ -159,7 +159,7 @@ private fun entries(mobile: Boolean, plan: String?, cancels: String?) = buildLis
 
 /** The account popover. Logout and Feedback work; the other entries are placeholders. */
 @Composable
-fun ProfileMenu(username: String, avatar: ImageBitmap?, mobile: Boolean, onLogout: () -> Unit, modifier: Modifier = Modifier, onFeedback: () -> Unit = {}, onProfile: () -> Unit = {}, plan: String? = null, planCancels: String? = null) {
+fun ProfileMenu(username: String, avatar: ImageBitmap?, mobile: Boolean, onLogout: () -> Unit, modifier: Modifier = Modifier, onFeedback: () -> Unit = {}, onProfile: () -> Unit = {}, onEntry: (String) -> Unit = {}, plan: String? = null, planCancels: String? = null) {
     val s = WsTheme.signedIn
     val items = entries(mobile, plan, planCancels)
     if (mobile) {
@@ -178,7 +178,7 @@ fun ProfileMenu(username: String, avatar: ImageBitmap?, mobile: Boolean, onLogou
             Column(Modifier.padding(top = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items.forEach { e ->
                     Row(
-                        Modifier.fillMaxWidth().clip(shape).tapNoRipple { if (e.logout) onLogout() else if (e.label == "Feedback") onFeedback() }.padding(horizontal = 12.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().clip(shape).tapNoRipple { if (e.logout) onLogout() else if (e.label == "Feedback") onFeedback() else onEntry(e.label) }.padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -210,7 +210,7 @@ fun ProfileMenu(username: String, avatar: ImageBitmap?, mobile: Boolean, onLogou
             Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items.forEach { e ->
                     Row(
-                        Modifier.fillMaxWidth().height(40.dp).tapNoRipple { if (e.logout) onLogout() else if (e.label == "Feedback") onFeedback() }.padding(horizontal = 12.dp),
+                        Modifier.fillMaxWidth().height(40.dp).tapNoRipple { if (e.logout) onLogout() else if (e.label == "Feedback") onFeedback() else onEntry(e.label) }.padding(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

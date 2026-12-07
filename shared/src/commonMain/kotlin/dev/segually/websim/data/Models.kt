@@ -178,6 +178,26 @@ class CommentsChunk(val items: List<ApiComment>, val next: String?)
 )
 @Serializable data class SubscriptionResponse(val subscription: ApiSubscription? = null)
 
+/** `GET /dashboard/creator-earnings` → `{data:{projects,summary}}`. */
+@Serializable data class Earnings(
+    val views: Long = 0, val onPlatformEarnings: Long = 0, val offPlatformEarnings: Long = 0, val tipEarnings: Long = 0, val totalEarnings: Long = 0,
+)
+@Serializable data class EarningsProject(
+    val project: ApiProject? = null,
+    @SerialName("project_revision") val revision: ApiRevision? = null,
+    val earnings: Earnings = Earnings(),
+)
+@Serializable data class EarningsSummary(
+    val totalOnPlatformEarnings: Long = 0, val totalOffPlatformEarnings: Long = 0, val totalTipEarnings: Long = 0, val overallTotalEarnings: Long = 0,
+)
+@Serializable data class EarningsData(val projects: List<EarningsProject> = emptyList(), val summary: EarningsSummary = EarningsSummary())
+@Serializable data class EarningsResponse(val data: EarningsData = EarningsData())
+
+/** `GET /user/subscription/plan-data` (prices; `monthlyAmount` is in cents). */
+@Serializable data class PlanPrice(val name: String = "", val monthlyAmount: Long = 0, val productCode: String = "")
+@Serializable data class PlanPrices(val month: List<PlanPrice> = emptyList())
+@Serializable data class PlanData(val pricesByInterval: PlanPrices = PlanPrices())
+
 /** `GET /users/:user/stats`. */
 @Serializable data class UserStats(
     @SerialName("total_likes") val totalLikes: Long = 0,

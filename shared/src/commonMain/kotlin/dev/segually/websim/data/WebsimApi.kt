@@ -111,6 +111,11 @@ class WebsimApi(private val auth: AuthManager) {
     suspend fun user(username: String): ApiUser = get<UserResponse>("/users/${username.encodeURLPathPart()}").user
 
     /** A Feed-tab post: the site posts a comment with `source: "comments"` on its fixed feed project. */
+    /** `GET /dashboard/creator-earnings?period=` (all_time, last_day, last_week, last_month). */
+    suspend fun creatorEarnings(period: String): EarningsData = get<EarningsResponse>("/dashboard/creator-earnings", mapOf("period" to period)).data
+
+    suspend fun planData(): PlanData = get("/user/subscription/plan-data")
+
     /** `GET /users/:user/stats` (followers, following, views). */
     suspend fun userStats(username: String): UserStats = get<UserStatsResponse>("/users/${username.encodeURLPathPart()}/stats").stats
 

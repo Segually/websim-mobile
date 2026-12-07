@@ -53,6 +53,13 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
     /** Comments deleted this session; every list hides them. */
     val deletedComments = androidx.compose.runtime.mutableStateListOf<String>()
 
+    /** The signed-in user's name and avatar (for Settings). */
+    var userName by mutableStateOf<String?>(null)
+    var userAvatarBitmap by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+
+    /** Full-screen site page open over everything: "creator" or "plan". */
+    var openPage by mutableStateOf<String?>(null)
+
     /** Username of the profile page open over everything, if any. */
     var openProfile by mutableStateOf<String?>(null)
 

@@ -122,6 +122,12 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
             }
         }
 
+        services.openPage?.let { page ->
+            Box(Modifier.fillMaxSize()) {
+                dev.segually.websim.ui.screens.SitePage(page, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.openPage = null }
+            }
+        }
+
         val signedOut = state as? AuthState.SignedOut
         LoginDialog(
             visible = showLogin,
