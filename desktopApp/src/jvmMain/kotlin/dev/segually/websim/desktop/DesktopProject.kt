@@ -1,0 +1,118 @@
+package dev.segually.websim.desktop
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.awt.SwingPanel
+import dev.segually.websim.platform.ProjectRunSpec
+import dev.segually.websim.platform.ProjectRuntime
+import dev.segually.websim.platform.ProjectRuntimeControl
+import dev.segually.websim.platform.ProjectRuntimeHost
+import org.cef.CefClient
+import org.cef.browser.CefBrowser
+import org.cef.browser.CefFrame
+import org.cef.callback.CefCallback
+import org.cef.handler.CefLifeSpanHandlerAdapter
+import org.cef.handler.CefRequestHandlerAdapter
+import org.cef.handler.CefResourceHandler
+import org.cef.handler.CefResourceRequestHandler
+import org.cef.handler.CefResourceRequestHandlerAdapter
+import org.cef.misc.BoolRef
+import org.cef.misc.IntRef
+import org.cef.misc.StringRef
+import org.cef.network.CefRequest
+import org.cef.network.CefResponse
+import java.awt.BorderLayout
+import javax.swing.JLabel
+import javax.swing.JPanel
+import javax.swing.SwingConstants
+import javax.swing.SwingUtilities
+
+/** Serves a fixed body for one URL of the embedded browser (the host page, and the empty answer to the app's native calls). */
+private class FixedResource(private val status: Int, private val mime: String, private val bytes: ByteArray) : CefResourceHandler {
+    private var offset = 0
+    override fun processRequest(request: CefRequest, callback: CefCallback): Boolean { callback.Continue(); return true }
+    override fun getResponseHeaders(response: CefResponse, length: IntRef, redirectUrl: StringRef) {
+        response.status = status
+        response.mimeType = mime
+        response.setHeaderByName("Cache-Control", "no-store", true)
+        length.set(bytes.size)
+    }
+    override fun readResponse(out: ByteArray, toRead: Int, read: IntRef, callback: CefCallback): Boolean {
+        if (offset >= bytes.size) { read.set(0); return false }
+        val n = minOf(toRead, bytes.size - offset)
+        System.arraycopy(bytes, offset, out, 0, n)
+        offset += n; read.set(n)
+        return true
+    }
+    override fun cancel() {}
+}
+
+/** Projects in Chromium (JCEF): the app's host page (see [ProjectRuntimeHost]) in a Swing component inside Compose. */
+object DesktopProjectRuntime : ProjectRuntime {
+    @Composable
+    override fun Render(spec: ProjectRunSpec, control: ProjectRuntimeControl, modifier: Modifier) {
+        class Holder { var client: CefClient? = null; var browser: CefBrowser? = null; @Volatile var closed = false }
+        val h = remember(spec) { Holder() }
+        androidx.compose.runtime.key(spec) {
+        SwingPanel(modifier = if (dev.segually.websim.platform.ProjectOverlay.covered) modifier.offset(x = 100000.dp) else modifier, factory = {
+            val panel = JPanel(BorderLayout())
+            val label = JLabel("Starting the browser…", SwingConstants.CENTER)
+            panel.add(label, BorderLayout.CENTER)
+            Thread {
+                val app = try { DesktopCef.app { text, _ -> SwingUtilities.invokeLater { label.text = text } } } catch (t: Throwable) {
+                    SwingUtilities.invokeLater { label.text = "The browser engine failed to start: $t" }; return@Thread
+                }
+                SwingUtilities.invokeLater {
+                    if (h.closed) return@invokeLater
+                    val client = app.createClient()
+                    h.client = client
+                    val host = ProjectRuntimeHost.HOST_URL
+                    val hostPage = FixedResource(200, "text/html", spec.html.toByteArray())
+                    client.addRequestHandler(object : CefRequestHandlerAdapter() {
+                        override fun getResourceRequestHandler(b: CefBrowser?, f: CefFrame?, r: CefRequest?, isNavigation: Boolean, isDownload: Boolean, initiator: String?, disableDefault: BoolRef?): CefResourceRequestHandler? {
+                            val url = r?.url ?: return null
+                            if (url != host && !url.startsWith(ProjectRuntimeHost.NATIVE)) return null
+                            return object : CefResourceRequestHandlerAdapter() {
+                                override fun getResourceHandler(b: CefBrowser?, f: CefFrame?, r: CefRequest?): CefResourceHandler? {
+                                    if (url == host) return FixedResource(200, "text/html", spec.html.toByteArray())
+                                    ProjectRuntimeHost.parseNative(url)?.let { (verb, json) -> spec.onNative(verb, json) }
+                                    return FixedResource(204, "text/plain", ByteArray(0))
+                                }
+                            }
+                        }
+                    })
+                    // A link that opens a new window goes to the system browser, as in the site's `window.open(…, "_blank")`.
+                    client.addLifeSpanHandler(object : CefLifeSpanHandlerAdapter() {
+                        override fun onBeforePopup(b: CefBrowser?, f: CefFrame?, targetUrl: String?, targetFrameName: String?): Boolean {
+                            if (targetUrl != null && targetUrl.startsWith("http")) spec.onNative("open", "{\"url\":" + "\"" + targetUrl.replace("\\", "\\\\").replace("\"", "\\\"") + "\"" + "}")
+                            return true
+                        }
+                    })
+                    // `WEBSIM_CEF_CONSOLE=1` prints the project's console to stderr (for debugging a project in the app).
+                    if (System.getenv("WEBSIM_CEF_CONSOLE") == "1") client.addDisplayHandler(object : org.cef.handler.CefDisplayHandlerAdapter() {
+                        override fun onConsoleMessage(b: CefBrowser?, level: org.cef.CefSettings.LogSeverity?, message: String?, source: String?, line: Int): Boolean { System.err.println("[project] $message ($source:$line)"); return false }
+                    })
+                    val br = client.createBrowser(host, false, false)
+                    h.browser = br
+                    control.evaluate = { js -> br.executeJavaScript(js, host, 0) }
+                    panel.removeAll()
+                    panel.add(br.uiComponent, BorderLayout.CENTER)
+                    panel.revalidate(); panel.repaint()
+                }
+            }.start()
+            panel
+        })
+        }
+        DisposableEffect(spec) {
+            onDispose {
+                h.closed = true
+                control.evaluate = null
+                SwingUtilities.invokeLater { h.browser?.close(true); h.client?.dispose() }
+            }
+        }
+    }
+}

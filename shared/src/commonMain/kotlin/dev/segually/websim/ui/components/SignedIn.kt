@@ -367,6 +367,8 @@ enum class MenuSide { Start, End, Center, Beside, BesideCenter }
  */
 @Composable
 fun AnchoredPopup(side: MenuSide, onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
+    // click menus can open over an embedded project (which paints above Compose); a hover card is too brief to be worth hiding it for
+    dev.segually.websim.platform.ProjectOverlay.Cover(side != MenuSide.BesideCenter)
     val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 4.dp.roundToPx() }
     val provider = remember(side, gap) {
         object : androidx.compose.ui.window.PopupPositionProvider {

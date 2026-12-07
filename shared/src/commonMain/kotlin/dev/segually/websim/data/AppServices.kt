@@ -135,6 +135,8 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
     var openProject by mutableStateOf<ProjectEntry?>(null)
     /** The project page's pinned sidebar tab (rail buttons); null = sidebar hidden. */
     var projectTab by mutableStateOf<String?>("comments")
+    /** Bumped when the running project reports a comment change, so the open page re-reads its comments. */
+    var commentsTick by mutableStateOf(0)
     val visitedTabs = androidx.compose.runtime.mutableStateListOf<String>()
 
     /** The sidebar's pinned projects (`GET /pinned`), ordered by rank; optimistic like the site's mutations. */

@@ -132,6 +132,15 @@ class WebsimApi(private val auth: AuthManager) {
 
     /** `GET /projects/:id` — one project (the /v2 path is not under /api/v1: it answers 403 there). */
     suspend fun project(id: String): ProjectEntry = get("/projects/$id")
+    suspend fun projectBySlug(username: String, slug: String): ProjectEntry = get("/users/$username/slugs/$slug")
+    /** The signed-in user's access token (refreshed first when it is about to expire); null when signed out. */
+    suspend fun accessToken(): String? = auth.accessToken()
+    suspend fun siteCookies(): List<Pair<String, String>> = auth.siteCookies()
+    /** `PUT` / `DELETE /projects/:id/subscription`: notifications from one project. */
+    suspend fun setSubscription(projectId: String, on: Boolean) {
+        val r = auth.api(if (on) HttpMethod.Put else HttpMethod.Delete, "/projects/$projectId/subscription")
+        if (!r.ok) throw ApiException(r.status, "subscription failed (${r.status})")
+    }
 
     /** `GET /users/:user` → `{user}` (avatar for a notification's `usernames[0]`). */
     suspend fun user(username: String): ApiUser = get<UserResponse>("/users/${username.encodeURLPathPart()}").user

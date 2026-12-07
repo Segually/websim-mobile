@@ -130,6 +130,7 @@ private fun ToolsMenu(entry: ProjectEntry, services: AppServices, mine: Boolean)
     var hasData by remember(p.id, version) { mutableStateOf(services.peek<Boolean>("hasBackend:${p.id}:$version") ?: false) }
     var showData by remember(p.id) { mutableStateOf(false) }
     // The site opens the backend database in a large dialog over the page, not in the sidebar.
+    if (showData) dev.segually.websim.platform.ProjectOverlay.Cover()
     if (showData) androidx.compose.ui.window.Popup(alignment = Alignment.Center, onDismissRequest = { showData = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)).padding(8.dp)) {
             Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF171717) else Color.White)) { ProjectDatabasePane(p.id, p.title, services, Modifier.fillMaxSize()) { showData = false } }
@@ -217,6 +218,7 @@ internal fun ProjectSidebarTab(tab: String, entry: ProjectEntry, services: AppSe
 /** The site confirms with the browser's native `confirm()`; this is its in-app equivalent. */
 @Composable
 private fun ConfirmDialog(message: String, action: String, onCancel: () -> Unit, onConfirm: () -> Unit) {
+    dev.segually.websim.platform.ProjectOverlay.Cover()
     val c = WsTheme.colors
     androidx.compose.ui.window.Dialog(onDismissRequest = onCancel) {
         Column(Modifier.popIn().width(360.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).padding(20.dp)) {

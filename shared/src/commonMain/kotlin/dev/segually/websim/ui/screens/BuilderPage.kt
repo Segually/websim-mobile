@@ -109,10 +109,10 @@ fun BuilderPage(info: BuilderInfo, services: AppServices, landscape: Boolean, to
     Column(Modifier.fillMaxSize().background(bg).padding(top = topInset, bottom = bottomInset)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (landscape) Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { PreviewPlaceholder(chat) }
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { PreviewPlaceholder(chat, services) }
                 Box(Modifier.width(400.dp).fillMaxHeight().border(1.dp, if (c.dark) Color(0xFF262626) else Color(0xFFE5E7EB))) { BuilderPanel(chat, services, tab) { tab = it } }
             } else when (tab) {
-                "preview" -> PreviewPlaceholder(chat)
+                "preview" -> PreviewPlaceholder(chat, services)
                 "assets" -> AssetsPane(chat, services)
                 "comments" -> BuilderComments(chat, services)
                 "settings" -> ProjectSettingsPane(chat, services, onClose)
@@ -137,9 +137,15 @@ fun BuilderPage(info: BuilderInfo, services: AppServices, landscape: Boolean, to
 }
 
 @Composable
-private fun PreviewPlaceholder(chat: BuilderChat) {
+private fun PreviewPlaceholder(chat: BuilderChat, services: AppServices) {
     val c = WsTheme.colors
     val empty = chat.messages.none { it is ChatMsg.Tool }
+    // The build's preview is the project itself, running at the chat's current version: each autosaved revision reloads it.
+    val entry = services.projectCache[chat.info.projectId]
+    if (!empty && entry?.project != null && services.api.platform.projectRuntime != null) {
+        ProjectPlayer(entry.copy(revision = dev.segually.websim.data.ApiRevision(chat.version, null)), services, Modifier.fillMaxSize(), androidx.compose.ui.layout.ContentScale.Fit)
+        return
+    }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         BasicText(if (empty) "Nothing here yet — ask the agent to build something." else "The live preview isn't available in the app yet.", modifier = Modifier.padding(32.dp), style = wsText(16f, 24f, 400, c.muted).copy(textAlign = TextAlign.Center))
     }

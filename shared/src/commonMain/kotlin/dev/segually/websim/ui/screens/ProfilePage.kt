@@ -424,6 +424,7 @@ private fun ProfileProjectCard(e: ProjectEntry, services: AppServices) {
 /** The dialog the Followers / Following counts open: avatars and names, tap to visit. */
 @Composable
 private fun FollowListDialog(state: ProfileState, kind: String) {
+    dev.segually.websim.platform.ProjectOverlay.Cover()
     val c = WsTheme.colors
     val services = state.services
     val uid = state.user?.id ?: return

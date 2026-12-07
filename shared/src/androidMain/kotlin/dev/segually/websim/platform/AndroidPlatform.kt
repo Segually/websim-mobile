@@ -25,6 +25,7 @@ class AndroidPlatform(context: Context, override val browser: ExternalBrowser, o
     override fun pickFile(onPicked: (PickedFile?) -> Unit) = AndroidFilePicker.pick(app, arrayOf("*/*"), onPicked)
     override val blobCache: BlobCache = FileBlobCache(java.io.File(app.cacheDir, "images"))
     override val videoSurface: VideoSurface = AndroidVideoSurface
+    override val projectRuntime: ProjectRuntime = AndroidProjectRuntime(app)
     override fun download(url: String, fileName: String) {
         runCatching {
             val dm = app.getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager

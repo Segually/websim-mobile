@@ -122,6 +122,19 @@ internal class CommentThread(private val services: AppServices, private val proj
 
     suspend fun load() = more()
 
+    /** A comment changed elsewhere (the project posted one, or the event stream reported it): re-read the first page in place. */
+    suspend fun refresh() {
+        if (loading || items == null) return
+        val r = runCatching { services.api.comments(projectId, null, sort) }.getOrNull() ?: return
+        val old = items.orEmpty()
+        // Pages already scrolled in stay after the fresh first page; with only a first page loaded the cursor restarts from it.
+        val tail = if (old.size > r.items.size) old.filter { o -> r.items.none { it.id == o.id } } else emptyList()
+        items = r.items + tail
+        if (tail.isEmpty()) { cursor = r.next; hasMore = r.next != null }
+        r.items.forEach { c -> replies.remove(c.id) }
+        prefetchReplies(r.items)
+    }
+
     suspend fun more() {
         if (loading || (items != null && !hasMore)) return
         loading = true
@@ -206,6 +219,7 @@ fun ProjectPage(entry: ProjectEntry, services: AppServices, landscape: Boolean, 
     LaunchedEffect(p.id) { services.prefetchProjectTools(p.id, entry.revision?.version ?: p.currentVersion, services.me != null && p.createdBy?.username == services.me) }
     val thread = remember(p.id) { CommentThread(services, p.id) }
     LaunchedEffect(p.id) { services.projectTab = "comments"; services.visitedTabs.clear(); thread.creatorId = p.createdBy?.id; thread.version = entry.revision?.version ?: p.currentVersion ?: 1; thread.tipTarget = p.createdBy?.username?.let { "@$it" } ?: "the project creator"; thread.sort = defaultSort(p); thread.load() }
+    LaunchedEffect(p.id, services.commentsTick) { if (services.commentsTick > 0) thread.refresh() }
     val comments = thread.items
     if (landscape) DesktopProject(entry, services, like, thread, comments, topInset, onClose) { scope.launch { like.toggle() } }
     else MobileProject(entry, services, like, thread, comments, topInset, bottomInset, onClose) { scope.launch { like.toggle() } }
@@ -231,7 +245,7 @@ private fun DesktopProject(entry: ProjectEntry, services: AppServices, like: Lik
     val line = if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB)
     Row(Modifier.fillMaxSize().background(if (c.dark) Color(0xFF111111) else Color(0xFFF3F4F6)).padding(top = topInset)) {
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-            PlayerThumb(entry, services, Modifier.widthIn(max = 784.dp).fillMaxWidth().aspectRatio(4 / 3f), ContentScale.Fit)
+            ProjectPlayer(entry, services, Modifier.fillMaxSize(), ContentScale.Fit)
         }
         if (services.projectTab != null) Box(Modifier.width(1.dp).fillMaxHeight().background(line))
         if (services.projectTab != null) Column(Modifier.width(399.dp).fillMaxHeight().background(sidebarBg)) {
@@ -433,7 +447,7 @@ private fun MobileProject(entry: ProjectEntry, services: AppServices, like: Like
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth().padding(top = topInset)) {
-                PlayerThumb(entry, services, Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)), ContentScale.Fit)
+                ProjectPlayer(entry, services, Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)), ContentScale.Fit)
                 Box(Modifier.align(Alignment.TopStart).padding(8.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).tapNoRipple(onClose), contentAlignment = Alignment.Center) {
                     LucideIcon(Lucide.ArrowLeft, 18.dp, ink)
                 }
@@ -469,6 +483,7 @@ private fun MobileProject(entry: ProjectEntry, services: AppServices, like: Like
             Spacer(Modifier.height(bottomInset))
         }
         if (drawer) {
+            dev.segually.websim.platform.ProjectOverlay.Cover()
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).tapNoRipple { drawer = false })
             val shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.75f).clip(shape).background(if (c.dark) Color(0xFF171717) else Color(0xFFF4F4F5)).tapNoRipple {}) {
@@ -516,5 +531,5 @@ private fun DesktopProjectMenu(entry: ProjectEntry, services: AppServices, modif
             }
         }
     }
-    if (reporting) ReportProjectDialog(p, services) { reporting = false }
+    if (reporting) { dev.segually.websim.platform.ProjectOverlay.Cover(); ReportProjectDialog(p, services) { reporting = false } }
 }

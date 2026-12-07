@@ -407,6 +407,8 @@ private fun MobileSearchBar(value: String, onChange: (String) -> Unit, onCancel:
 @Composable
 fun ProfileOverlay(services: AppServices, account: AccountUi, mobile: Boolean, endInset: Dp, bottomInset: Dp) {
     val railWidth = 60.dp
+    // in portrait the menu sits over the embedded project, which paints above Compose
+    dev.segually.websim.platform.ProjectOverlay.Cover(mobile && services.profileMenuOpen)
     androidx.compose.animation.AnimatedVisibility(services.profileMenuOpen, Modifier.fillMaxSize(), enter = androidx.compose.animation.fadeIn(tween(150)) + androidx.compose.animation.scaleIn(tween(150, easing = dev.segually.websim.ui.components.SiteEase), initialScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)), exit = androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.scaleOut(tween(120), targetScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f))) {
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().tapNoRipple { services.profileMenuOpen = false })

@@ -186,6 +186,27 @@ class AuthManager(
         return session?.accessToken
     }
 
+    /**
+     * The cookies the site itself holds for this session: the Supabase `sb-hello-auth-token` cookie (`base64-` + url-safe base64
+     * of the session JSON, split in 3180-character `.0`, `.1` chunks as @supabase/ssr does). A few of the site's own routes
+     * (`/_api/agent-capability`, used by the project's AI) only read the cookie, not the bearer token.
+     */
+    @OptIn(kotlin.io.encoding.ExperimentalEncodingApi::class)
+    suspend fun siteCookies(): List<Pair<String, String>> {
+        accessToken()
+        val s = session ?: return emptyList()
+        val sessionJson = buildJsonObject {
+            put("access_token", s.accessToken); put("token_type", "bearer")
+            put("expires_in", (s.expiresAt - nowSeconds()).coerceAtLeast(0)); put("expires_at", s.expiresAt)
+            put("refresh_token", s.refreshToken)
+            put("user", buildJsonObject { put("id", s.userId); s.email?.let { put("email", it) } })
+        }.toString()
+        val value = "base64-" + kotlin.io.encoding.Base64.UrlSafe.withPadding(kotlin.io.encoding.Base64.PaddingOption.ABSENT).encode(sessionJson.encodeToByteArray())
+        val name = "sb-hello-auth-token"
+        val chunks = value.chunked(3180)
+        return if (chunks.size == 1) listOf(name to value) else chunks.mapIndexed { i, c -> "$name.$i" to c }
+    }
+
     /** Result of an authenticated call to the websim API. */
     class ApiResponse(val status: Int, val body: String) { val ok get() = status in 200..299 }
 

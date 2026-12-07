@@ -102,6 +102,7 @@ private class DesktopPlatform(override val background: DesktopBackground, overri
 
     override val blobCache: dev.segually.websim.platform.BlobCache = FileBlobCache(File(System.getenv("XDG_CACHE_HOME") ?: "${System.getProperty("user.home")}/.cache", "websim-mobile/images"))
     override val videoSurface: dev.segually.websim.platform.VideoSurface = DesktopVideoSurface
+    override val projectRuntime: dev.segually.websim.platform.ProjectRuntime = DesktopProjectRuntime
     override fun download(url: String, fileName: String) = desktopDownload(url, fileName)
     override fun saveFile(bytes: ByteArray, fileName: String, mime: String): Boolean = desktopSaveFile(bytes, fileName)
 
@@ -127,6 +128,8 @@ private class DesktopPlatform(override val background: DesktopBackground, overri
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
+    // Lets Compose content (the back button, menus, toasts) draw over the embedded browser.
+    System.setProperty("compose.interop.blending", "true")
     val background = DesktopBackground()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val login = DesktopWebLogin()

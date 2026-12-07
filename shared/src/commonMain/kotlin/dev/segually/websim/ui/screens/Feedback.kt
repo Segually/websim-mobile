@@ -58,6 +58,7 @@ private val Blue9 = Color(0xFF0090FF)
  */
 @Composable
 fun FeedbackDialog(services: AppServices, mobile: Boolean, onDismiss: () -> Unit) {
+    dev.segually.websim.platform.ProjectOverlay.Cover() // an embedded project paints above Compose; step it aside while this is open
     val c = WsTheme.colors
     val dark = c.dark
     val scope = rememberCoroutineScope()

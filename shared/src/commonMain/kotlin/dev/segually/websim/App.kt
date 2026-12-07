@@ -155,6 +155,7 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
         }
 
         services.openPage?.let { page ->
+            dev.segually.websim.platform.ProjectOverlay.Cover()
             Box(Modifier.fillMaxSize().blockInput()) {
                 dev.segually.websim.ui.screens.SitePage(page, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.openPage = null }
             }

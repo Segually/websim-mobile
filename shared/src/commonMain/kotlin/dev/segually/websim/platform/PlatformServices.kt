@@ -21,6 +21,8 @@ interface PlatformServices {
     fun pickFile(onPicked: (PickedFile?) -> Unit) = pickMedia(onPicked)
     /** Draws video frames for comment videos; null where the host has no player. */
     val videoSurface: VideoSurface? get() = null
+    /** Runs a project in an embedded browser (the project page); null where the host has none, which keeps the screenshot. */
+    val projectRuntime: ProjectRuntime? get() = null
     /** Persistent, size-bounded byte store for downloaded images (the app's cache folder); null where there is none. */
     val blobCache: BlobCache? get() = null
     /** Saves a remote file for the user (Android download manager, desktop save dialog). */

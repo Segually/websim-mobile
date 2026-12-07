@@ -30,28 +30,7 @@ import javax.swing.SwingUtilities
 class DesktopWebLogin : ExternalBrowser {
     @Volatile var auth: AuthManager? = null
     private var frame: JFrame? = null
-    private var cef: CefApp? = null
-
-    private fun engine(progress: (String, Int) -> Unit): CefApp {
-        cef?.let { return it }
-        val cache = File(System.getenv("XDG_CACHE_HOME") ?: "${System.getProperty("user.home")}/.cache", "websim-mobile/jcef")
-        val builder = CefAppBuilder()
-        builder.setInstallDir(cache)
-        builder.addJcefArgs("--no-sandbox")
-        builder.cefSettings.windowless_rendering_enabled = false
-        builder.setProgressHandler { state, percent ->
-            val text = when (state) {
-                EnumProgress.LOCATING -> "Looking for the browser engine…"
-                EnumProgress.DOWNLOADING -> "Downloading the browser engine (one time)…"
-                EnumProgress.EXTRACTING -> "Unpacking the browser engine…"
-                EnumProgress.INSTALL -> "Installing the browser engine…"
-                EnumProgress.INITIALIZING -> "Starting the browser…"
-                else -> "Starting the browser…"
-            }
-            progress(text, if (percent < 0f) -1 else percent.toInt())
-        }
-        return builder.build().also { cef = it }
-    }
+    private fun engine(progress: (String, Int) -> Unit): CefApp = DesktopCef.app(progress)
 
     override fun open(url: String) {
         SwingUtilities.invokeLater {

@@ -594,6 +594,7 @@ private fun AboutCredits(c: dev.segually.websim.theme.WsPalette, grey: Color, bo
 /** ChatGPT connect (device-code sign-in) and disconnect confirm, as the site's `Dm` dialog and `Am` text. */
 @Composable
 private fun ChatGptDialog(services: AppServices, connected: Boolean, onClose: () -> Unit, onChanged: (Boolean) -> Unit) {
+    dev.segually.websim.platform.ProjectOverlay.Cover()
     val c = WsTheme.colors
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
