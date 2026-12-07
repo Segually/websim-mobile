@@ -121,8 +121,8 @@ private fun ToolsMenu(entry: ProjectEntry, services: AppServices, mine: Boolean)
     var downloading by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val version = entry.revision?.version ?: p.currentVersion
-    var canDelete by remember(p.id) { mutableStateOf(mine) }
-    var hasData by remember(p.id, version) { mutableStateOf(false) }
+    var canDelete by remember(p.id) { mutableStateOf(services.peek<Map<String, Boolean>>("perms:${p.id}")?.get("can_delete") ?: mine) }
+    var hasData by remember(p.id, version) { mutableStateOf(services.peek<Boolean>("hasBackend:${p.id}:$version") ?: false) }
     var showData by remember(p.id) { mutableStateOf(false) }
     // The site opens the backend database in a large dialog over the page, not in the sidebar.
     if (showData) androidx.compose.ui.window.Popup(alignment = Alignment.Center, onDismissRequest = { showData = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
@@ -134,7 +134,7 @@ private fun ToolsMenu(entry: ProjectEntry, services: AppServices, mine: Boolean)
         val perms = services.api.permissions(p.id)
         perms?.get("can_delete")?.let { canDelete = it }
         // Backend databases belong to the owner's editors: the site offers View Data when the revision has a server.js and the user can edit.
-        if (version != null && (perms?.get("can_edit") ?: mine)) hasData = runCatching { services.api.hasBackend(p.id, version) }.getOrDefault(false)
+        if (version != null && (perms?.get("can_edit") ?: mine)) hasData = runCatching { services.api.hasBackend(p.id, version) }.getOrDefault(false).also { services.putCache("hasBackend:${p.id}:$version", it) }
     }
     val url = "https://websim.com/p/${p.id}"
     Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(16.dp)).tapNoRipple { open = true }, contentAlignment = Alignment.Center) {

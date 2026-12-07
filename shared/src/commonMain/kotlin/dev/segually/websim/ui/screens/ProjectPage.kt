@@ -191,6 +191,7 @@ fun ProjectPage(entry: ProjectEntry, services: AppServices, landscape: Boolean, 
     val scope = rememberCoroutineScope()
     val like = remember(p.id) { LikeState(services, entry, !landscape, p.stats.likes) }
     LaunchedEffect(p.id) { like.load() }
+    LaunchedEffect(p.id) { services.prefetchProjectTools(p.id, entry.revision?.version ?: p.currentVersion, services.me != null && p.createdBy?.username == services.me) }
     val thread = remember(p.id) { CommentThread(services, p.id) }
     LaunchedEffect(p.id) { services.projectTab = "comments"; services.visitedTabs.clear(); thread.creatorId = p.createdBy?.id; thread.version = entry.revision?.version ?: p.currentVersion ?: 1; thread.tipTarget = p.createdBy?.username?.let { "@$it" } ?: "the project creator"; thread.sort = defaultSort(p); thread.load() }
     val comments = thread.items
@@ -243,13 +244,13 @@ private fun DesktopProject(entry: ProjectEntry, services: AppServices, like: Lik
                     val muteScope = androidx.compose.runtime.rememberCoroutineScope()
                     LaunchedEffect(p.id) { subscribed = services.api.isSubscribed(p.id) }
                     if (subscribed) Box(
-                        Modifier.padding(top = 1.dp).size(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.05f)).tapNoRipple {
-                            muteScope.launch { runCatching { services.api.muteProject(p.id) }.onSuccess { subscribed = false; services.showToast("Muted — this project can no longer notify you") }.onFailure { services.showToast("Could not mute this project") } }
+                        Modifier.padding(top = 1.dp).size(28.dp).clip(CircleShape).background(if (c.dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)).tapNoRipple {
+                            subscribed = false; services.showToast("Muted — this project can no longer notify you", success = true, action = "Undo" to { subscribed = true; muteScope.launch { runCatching { services.api.setSubscribed(p.id, true) }.onFailure { subscribed = false; services.showToast("Could not turn notifications back on") } } }); muteScope.launch { runCatching { services.api.muteProject(p.id) }.onFailure { subscribed = true; services.showToast("Could not mute this project") } }
                         },
                         contentAlignment = Alignment.Center,
                     ) { LucideIcon(Lucide.Bell, 16.dp, c.text) }
                     Row(
-                        Modifier.padding(top = 1.dp).height(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.05f)).tapNoRipple(onLike).padding(start = 6.dp, end = 8.dp),
+                        Modifier.padding(top = 1.dp).height(28.dp).clip(CircleShape).background(if (c.dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)).tapNoRipple(onLike).padding(start = 6.dp, end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         LucideIcon(Lucide.Heart, 19.dp, if (like.liked) (if (c.dark) Red400 else Red500) else c.text, filled = like.liked)

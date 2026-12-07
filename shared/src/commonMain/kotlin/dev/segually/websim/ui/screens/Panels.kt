@@ -151,11 +151,12 @@ private fun NotificationRow(n: ApiNotification, services: AppServices, mobile: B
                 }
                 BasicText(n.title.toAnnotated(ink, services), modifier = Modifier.weight(1f), style = wsText(16f, 24f, 400, ink.dim))
                 if (n.projectId != null) Box(Modifier.padding(start = 4.dp).size(24.dp).tapNoRipple {
+                    val wasRead = read
+                    read = true; services.showToast("Muted — this project can no longer notify you", success = true, action = "Undo" to { scope.launch { runCatching { services.api.setSubscribed(n.projectId, true) }.onFailure { services.showToast("Could not turn notifications back on") } } })
                     scope.launch {
                         runCatching { services.api.muteProject(n.projectId) }.onSuccess {
-                            if (!read) { read = true; runCatching { services.api.markRead(n.id) }; services.refreshUnread() }
-                            services.showToast("Muted — this project can no longer notify you")
-                        }.onFailure { services.showToast("Could not mute this project") }
+                            if (!wasRead) { runCatching { services.api.markRead(n.id) }; services.refreshUnread() }
+                        }.onFailure { read = wasRead; services.showToast("Could not mute this project") }
                     }
                 }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.BellOff, 16.dp, c.text.copy(alpha = 0.4f)) }
                 if (!read) Box(Modifier.padding(start = 8.dp).size(if (mobile) 16.dp else 12.dp).clip(CircleShape).background(Color(0xFFEF4444)))
@@ -189,9 +190,10 @@ private fun NotificationRow(n: ApiNotification, services: AppServices, mobile: B
 @Composable
 fun NotificationsPanel(services: AppServices, onClose: () -> Unit, mobile: Boolean = false) {
     val c = WsTheme.colors
-    var items by remember { mutableStateOf<List<ApiNotification>?>(null) }
+    val seed = remember { services.peek<dev.segually.websim.data.NotificationPage>("notifications") }
+    var items by remember { mutableStateOf<List<ApiNotification>?>(seed?.data?.map { it.notification }?.filter { !it.archived }) }
     var error by remember { mutableStateOf<String?>(null) }
-    var cursor by remember { mutableStateOf<String?>(null) }
+    var cursor by remember { mutableStateOf<String?>(seed?.meta?.endCursor?.takeIf { seed.meta.hasNextPage }) }
     var loadingMore by remember { mutableStateOf(false) }
     suspend fun loadMore() {
         if (loadingMore) return
@@ -206,7 +208,16 @@ fun NotificationsPanel(services: AppServices, onClose: () -> Unit, mobile: Boole
             .onFailure { error = it.message; if (items == null) items = emptyList() }
         loadingMore = false
     }
-    LaunchedEffect(Unit) { loadMore() }
+    LaunchedEffect(Unit) {
+        if (seed == null) loadMore() else {
+            // Already showing the prefetched page; revalidate the first page in place.
+            services.fetchCached("notifications") { services.api.notifications(null) }?.let { page ->
+                val fresh = page.data.map { it.notification }.filter { !it.archived }
+                items = fresh + items.orEmpty().filter { o -> fresh.none { it.id == o.id } }
+                if (page.meta.unreadCount > 0) runCatching { services.api.markAllRead() }.onSuccess { services.refreshUnread() }
+            }
+        }
+    }
     val t60 = if (c.dark) Color.White.copy(alpha = 0.6f) else Color.Black.copy(alpha = 0.6f)
     val t65 = if (c.dark) Color.White.copy(alpha = 0.65f) else Color.Black.copy(alpha = 0.65f)
     val body = if (c.dark) Color.White else Color(0xFF0D0D0D)

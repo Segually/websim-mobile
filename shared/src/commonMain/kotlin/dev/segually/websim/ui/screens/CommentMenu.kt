@@ -77,11 +77,13 @@ internal fun CommentMenu(comment: ApiComment, services: AppServices) {
                 }
                 if (mine) Item("Delete", Color(0xFFEF4444)) {
                     open = false
-                    scope.launch {
-                        val pid = comment.projectId ?: return@launch
-                        runCatching { services.api.deleteComment(pid, comment.id) }
-                            .onSuccess { services.deletedComments += comment.id }
-                            .onFailure { services.showToast("Couldn't delete comment") }
+                    val pid = comment.projectId
+                    if (pid != null) {
+                        services.deletedComments += comment.id
+                        scope.launch {
+                            runCatching { services.api.deleteComment(pid, comment.id) }
+                                .onFailure { services.deletedComments -= comment.id; services.showToast("Couldn't delete comment") }
+                        }
                     }
                 } else Item("Report", c.text) { open = false; reporting = true }
             }

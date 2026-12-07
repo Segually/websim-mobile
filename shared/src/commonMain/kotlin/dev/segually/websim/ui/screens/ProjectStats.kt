@@ -64,7 +64,7 @@ private fun playtime(ms: Double): String { val t = (ms / 1000).toLong(); return 
 @Composable
 internal fun ProjectStatsPane(projectId: String, totalViews: Long, services: AppServices) {
     val c = WsTheme.colors
-    val state by produceState<Stats>(Stats.Loading, projectId) { value = runCatching { Stats.Ok(services.api.projectAnalytics(projectId)) }.getOrElse { Stats.Error(it.message ?: "Forbidden") } }
+    val state by produceState<Stats>(services.peek<kotlinx.serialization.json.JsonObject>("analytics:$projectId")?.let { Stats.Ok(it) } ?: Stats.Loading, projectId) { value = runCatching { Stats.Ok(services.api.projectAnalytics(projectId).also { services.putCache("analytics:$projectId", it) }) }.getOrElse { if (value is Stats.Ok) value else Stats.Error(it.message ?: "Forbidden") } }
     val muted = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
     when (val s = state) {
         Stats.Loading -> BasicText("...", modifier = Modifier.padding(40.dp), style = wsText(14f, 20f, 400, muted))

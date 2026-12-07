@@ -1,5 +1,13 @@
 package dev.segually.websim.ui.components
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.composed
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -55,8 +63,17 @@ import dev.segually.websim.theme.wsText
 import dev.segually.websim.ui.LucideIcon
 import dev.segually.websim.ui.WsIcons
 
-fun Modifier.tapNoRipple(onClick: () -> Unit) =
-    clickable(interactionSource = MutableInteractionSource(), indication = null, onClick = onClick)
+fun Modifier.tapNoRipple(onClick: () -> Unit): Modifier = composed {
+    // Dim at once on press so every tap answers before its action completes. Big surfaces (scrims, dialogs that swallow taps) stay still.
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    var small by remember { mutableStateOf(true) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val alpha by animateFloatAsState(if (pressed && small) 0.55f else 1f, tween(if (pressed) 40 else 140))
+    this.onSizeChanged { small = it.width * it.height < with(density) { (180.dp.toPx() * 180.dp.toPx()).toInt() * 3 } }
+        .graphicsLayer { this.alpha = alpha }
+        .clickable(interactionSource = source, indication = null, onClick = onClick)
+}
 
 /** Loads the signed-in user's profile picture through [load]; null until it arrives. */
 @Composable

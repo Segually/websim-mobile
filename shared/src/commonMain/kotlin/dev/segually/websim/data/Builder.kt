@@ -30,7 +30,7 @@ import kotlinx.serialization.json.put
 data class BuilderInfo(val projectId: String, val version: Int, val wsUrl: String, val previewUrl: String?)
 
 /** One row of `GET /projects/:id/revisions` (`data[].project_revision` + `data[].site.prompt.text`). */
-data class RevisionRow(val id: String, val version: Int, val draft: Boolean, val screenshot: String?, val prompt: String?)
+data class RevisionRow(val id: String, val version: Int, val draft: Boolean, val screenshot: String?, val prompt: String?, val from: Int? = null)
 
 sealed interface ChatMsg {
     /** A file sent with a prompt; [image] holds the bytes of images only (the site shows those as 64px thumbnails, other files as name chips). */
@@ -64,6 +64,25 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
     /** `session_ready.inboxAttachments`: whether the agent takes files staged through `inbox-attachments`. */
     var inboxAttachments by mutableStateOf(false)
         private set
+
+    /** `session_ready.modelId` / `models`: the agent in use and the ids this session accepts (empty = the site's credit-billed defaults). */
+    var model by mutableStateOf<String?>(null)
+        private set
+    var availableModels by mutableStateOf<List<String>>(emptyList())
+        private set
+    private var modelReq: String? = null
+    private var modelBefore: String? = null
+
+    /** `{websim:"set_model", modelId}`: shown at once, put back if the bridge refuses. */
+    fun setModel(id: String, onFailed: (String) -> Unit = {}) {
+        if (id == model) return
+        val req = "req-m${randomId().take(6)}"
+        modelReq = req; modelBefore = model; model = id
+        scope.launch {
+            runCatching { write(buildJsonObject { put("websim", "set_model"); put("modelId", id); put("id", req) }) }
+                .onFailure { model = modelBefore; modelReq = null; onFailed("Couldn't switch the agent") }
+        }
+    }
 
     private var sessionId: String? = null
     private var socket: io.ktor.client.plugins.websocket.DefaultClientWebSocketSession? = null
@@ -134,6 +153,8 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
             "session_ready" -> {
                 sessionId = o["sessionId"].str(); connected = true
                 inboxAttachments = (o["inboxAttachments"] as? JsonPrimitive)?.booleanOrNull == true
+                if (modelReq == null) o["modelId"].str()?.let { model = it }
+                availableModels = (o["models"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it.str() } ?: emptyList()
                 write(buildJsonObject { put("websim", "turn_autosave"); put("enabled", true); put("promote", true); put("projectId", info.projectId); put("projectVersion", info.version) })
                 write(buildJsonObject { put("websim", "runtime_config"); put("hostOrigin", "https://websim.com"); put("projectId", info.projectId); put("id", "req-1") })
                 replaying = true
@@ -147,8 +168,13 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
                 if (lastCredits > 0) messages += ChatMsg.Usage(lastCredits)
                 lastCredits = 0
             }
+            "set_model_status" -> if (o["id"].str() == modelReq) {
+                if (o["phase"].str() == null || o["phase"].str() == "done") { o["modelId"].str()?.let { model = it }; modelReq = null }
+                else { model = modelBefore; modelReq = null; error = o["message"].str() ?: "Couldn't switch the agent" }
+            }
             "save_status" -> if (o["phase"].str() == "done") (o["version"] as? JsonPrimitive)?.intOrNull?.let { version = it }
             null -> {
+                if (o["id"].str() == modelReq && o["method"] == null) { modelReq = null; if (o["error"] != null) { model = modelBefore; error = o["error"]?.jsonObject?.get("message").str() ?: "Couldn't switch the agent" }; return }
                 if (o["method"].str() == "session/update") update(o["params"]?.jsonObject?.get("update")?.jsonObject ?: return)
                 else if (o["id"] != null && o["result"] != null) busy = false
                 else if (o["error"] != null) { busy = false; error = o["error"]?.jsonObject?.get("message").str() ?: "Request failed" }
@@ -189,6 +215,9 @@ internal fun parseRevisions(body: String): List<RevisionRow> {
             version = version,
             draft = (rev["draft"] as? JsonPrimitive)?.contentOrNull == "true",
             screenshot = (rev["current_screenshot_url"] as? JsonPrimitive)?.contentOrNull,
+            from = (rev["parent_revision_version"] as? JsonPrimitive)?.intOrNull?.takeIf { pv ->
+                pv != version - 1 && (rev["parent_revision_project_id"] as? JsonPrimitive)?.contentOrNull.let { it == null || it == (rev["project_id"] as? JsonPrimitive)?.contentOrNull }
+            },
             prompt = e.jsonObject["site"]?.jsonObject?.get("prompt")?.jsonObject?.get("text")?.let { (it as? JsonPrimitive)?.contentOrNull },
         )
     }

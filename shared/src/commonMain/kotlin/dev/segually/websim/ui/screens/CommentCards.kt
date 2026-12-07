@@ -172,7 +172,7 @@ internal fun PollCardView(poll: PollCard, comment: ApiComment, services: AppServ
                     val shape = RoundedCornerShape(8.dp)
                     Box(
                         Modifier.fillMaxWidth().heightIn(min = 38.dp).clip(shape).border(1.dp, if (sel) (if (dark) Color(0xFF60A5FA) else Color(0xFF3B82F6)) else line, shape)
-                            .tapNoRipple { if (canVote && !sel) scope.launch { runCatching { services.api.votePoll(pid, comment.id, i) }.onSuccess { state = it } } },
+                            .tapNoRipple { if (canVote && !sel) { val before = state; state = before?.withVote(i); scope.launch { runCatching { services.api.votePoll(pid, comment.id, i) }.onSuccess { state = it }.onFailure { state = before } } } },
                     ) {
                         Box(Modifier.matchParentSize()) { Box(Modifier.fillMaxWidth(if (counts != null) pct / 100f else 0f).fillMaxHeight().background(if (sel) (if (dark) Color(0x3360A5FA) else Color(0x263B82F6)) else (if (dark) Color(0xFF262626) else Color(0xFFF3F4F6)))) }
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -263,3 +263,13 @@ internal fun LegacyPollCard(poll: PollCard, comment: ApiComment, services: AppSe
         BasicText("$total ${if (total == 1) "vote" else "votes"}${if (closed) " • Final results" else if (left != null) " • $left left" else ""}", modifier = Modifier.padding(top = 4.dp), style = wsText(12f, 16f, 400, soft))
     }
 }
+
+/** The tally as it will read once this vote lands (shown before the server answers; replaced by its answer or rolled back). */
+private fun PollState.withVote(i: Int): PollState = copy(
+    counts = counts?.toMutableList()?.also { l ->
+        myVote?.let { if (it in l.indices) l[it] = maxOf(0, l[it] - 1) }
+        if (i in l.indices) l[i] = l[i] + 1
+    },
+    total = if (myVote == null) total + 1 else total,
+    myVote = i,
+)

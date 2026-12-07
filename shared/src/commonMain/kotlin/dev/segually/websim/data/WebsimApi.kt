@@ -450,6 +450,22 @@ class WebsimApi(private val auth: AuthManager) {
         r.ok && ((kotlinx.serialization.json.Json.parseToJsonElement(r.body) as? kotlinx.serialization.json.JsonObject)?.get("subscribed") as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
     }.getOrDefault(false)
 
+    /** `GET /user/project-subscriptions` → `{subscriptions:[{project_id}], projects:[…]}`: the apps allowed to notify the inbox, with the project when it is still visible. */
+    suspend fun projectSubscriptions(): List<Pair<String, ApiProject?>> {
+        val r = auth.api(HttpMethod.Get, "/user/project-subscriptions")
+        if (!r.ok) throw ApiException(r.status, "Couldn't load subscriptions (${r.status})")
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true; isLenient = true }
+        val o = json.parseToJsonElement(r.body) as kotlinx.serialization.json.JsonObject
+        val projects = (o["projects"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { runCatching { json.decodeFromJsonElement(ApiProject.serializer(), it) }.getOrNull() }.associateBy { it.id }
+        return (o["subscriptions"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { (it as? kotlinx.serialization.json.JsonObject)?.get("project_id")?.let { id -> (id as? kotlinx.serialization.json.JsonPrimitive)?.content } }.map { it to projects[it] }
+    }
+
+    /** `PUT` turns a project's notifications back on, `DELETE` mutes them. */
+    suspend fun setSubscribed(projectId: String, on: Boolean) {
+        val r = auth.api(if (on) HttpMethod.Put else HttpMethod.Delete, "/projects/$projectId/subscription")
+        if (!r.ok) throw ApiException(r.status, "Couldn't update notifications (${r.status})")
+    }
+
     suspend fun muteProject(projectId: String) {
         val r = auth.api(HttpMethod.Delete, "/projects/$projectId/subscription")
         if (!r.ok) throw ApiException(r.status, "Couldn't mute project (${r.status})")

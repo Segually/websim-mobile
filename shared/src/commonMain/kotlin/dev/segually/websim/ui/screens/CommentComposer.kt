@@ -107,7 +107,7 @@ internal fun CommentComposer(
     val poll = pollQuestion != null
     val shape = RoundedCornerShape(6.dp)
     val tipEnabled = extras != null && !poll
-    LaunchedEffect(tipOpen) { if (tipOpen && extras != null) runCatching { extras.services.api.balances() }.onSuccess { balance = it.credit + it.subscriptionCredit } }
+    LaunchedEffect(tipOpen) { if (tipOpen && extras != null) { extras.services.peek<dev.segually.websim.data.Balances>("balances")?.let { balance = it.credit + it.subscriptionCredit }; extras.services.fetchCached("balances") { extras.services.api.balances() }?.let { balance = it.credit + it.subscriptionCredit } } }
 
     val expanded = focused || text.isNotEmpty() || attachments.isNotEmpty() || poll || tipOpen
     fun reset() { text = ""; attachments.clear(); tip = 0; tipOpen = false; pollQuestion = null; pollOptions.clear(); pollOptions.addAll(listOf("", "")); pollDuration = 0 }

@@ -60,6 +60,7 @@ import dev.segually.websim.data.AppServices
 import kotlinx.coroutines.launch
 import dev.segually.websim.data.EarningsData
 import dev.segually.websim.data.PlanData
+import dev.segually.websim.data.thumbnailSource
 import dev.segually.websim.data.rememberImage
 import dev.segually.websim.theme.WsTheme
 import dev.segually.websim.theme.wsText
@@ -84,11 +85,13 @@ private fun num(n: Long): String = n.toString().reversed().chunked(3).joinToStri
 private fun CreatorDashboard(services: AppServices, topInset: Dp, bottomInset: Dp, onClose: () -> Unit) {
     val c = WsTheme.colors
     var period by remember { mutableStateOf("all_time") }
-    var data by remember { mutableStateOf<EarningsData?>(null) }
+    var data by remember { mutableStateOf<EarningsData?>(services.peek("earnings:all_time")) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(period) {
         failed = false
-        runCatching { services.api.creatorEarnings(period) }.onSuccess { data = it }.onFailure { failed = true }
+        services.peek<EarningsData>("earnings:$period")?.let { data = it }
+        val fresh = services.fetchCached("earnings:$period") { services.api.creatorEarnings(period) }
+        if (fresh != null) data = fresh else if (data == null) failed = true
     }
     val bg = if (c.dark) Color(0xFF111113) else Color.White
     val card = if (c.dark) Color(0xFF18181B) else Color.White
@@ -140,7 +143,7 @@ private fun CreatorDashboard(services: AppServices, topInset: Dp, bottomInset: D
                 d.projects.forEach { e ->
                     val img = rememberImage(services.images, e.revision?.currentScreenshotUrl)
                     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp).tapNoRipple { if (e.project != null) { onClose(); services.openProject = dev.segually.websim.data.ProjectEntry(project = e.project, revision = e.revision) } }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.size(44.dp).background(Color(0xFFF3F4F6))) { if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                        Box(Modifier.size(44.dp).background(if (c.dark) Color(0xFF262626) else Color(0xFFF3F4F6))) { if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                         Column(Modifier.weight(1f)) {
                             BasicText(e.project?.title?.takeIf { it.isNotBlank() } ?: "Untitled Project", maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(14f, 20f, 500, c.text))
                             BasicText("${num(e.earnings.views)} views · engagement ${num(e.earnings.onPlatformEarnings + e.earnings.offPlatformEarnings)} · tips ${num(e.earnings.tipEarnings)}", style = wsText(12f, 16f, 400, grey))
@@ -164,41 +167,52 @@ private val PlanCards = listOf(
 
 @Composable
 private fun PlanPage(services: AppServices, topInset: Dp, bottomInset: Dp, onClose: () -> Unit) {
-    var prices by remember { mutableStateOf<PlanData?>(null) }
-    LaunchedEffect(Unit) { runCatching { services.api.planData() }.onSuccess { prices = it } }
+    var prices by remember { mutableStateOf<PlanData?>(services.peek("planData")) }
+    LaunchedEffect(Unit) { services.fetchCached("planData") { services.api.planData() }?.let { prices = it } }
     val green = Color(0xFF059669)
-    Column(Modifier.fillMaxSize().background(Color(0xFFF7FCF9)).padding(top = topInset).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = bottomInset + 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    val dk = WsTheme.colors.dark
+    val head = if (dk) Color(0xFFFAFAFA) else Color(0xFF09090B)
+    val muted = if (dk) Color(0xFFA1A1AA) else Color(0xFF6B7280)
+    val perk = if (dk) Color(0xFFA1A1AA) else Color(0xFF4B5563)
+    val subInk = if (dk) Color(0xB3A1A1AA) else Color(0xFF9CA3AF)
+    Column(Modifier.fillMaxSize().background(if (dk) Color(0xFF111113) else Color(0xFFF7FCF9)).padding(top = topInset).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = bottomInset + 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().padding(top = 16.dp).tapNoRipple(onClose), verticalAlignment = Alignment.CenterVertically) {
-            BasicText("← Back", style = wsText(14f, 20f, 400, Color(0xFF111827)))
+            BasicText("← Back", style = wsText(14f, 20f, 400, if (dk) Color(0xFFFAFAFA) else Color(0xFF111827)))
         }
-        BasicText("Take your creativity further", modifier = Modifier.padding(top = 24.dp), style = wsText(30f, 36f, 700, Color(0xFF09090B)).copy(textAlign = TextAlign.Center))
-        BasicText("Unlock more usage, more features, and the world's smartest AI.", modifier = Modifier.padding(top = 8.dp, bottom = 24.dp), style = wsText(16f, 24f, 400, Color(0xFF6B7280)).copy(textAlign = TextAlign.Center))
+        BasicText("Take your creativity further", modifier = Modifier.padding(top = 24.dp), style = wsText(30f, 36f, 700, head).copy(textAlign = TextAlign.Center))
+        BasicText("Unlock more usage, more features, and the world's smartest AI.", modifier = Modifier.padding(top = 8.dp, bottom = 24.dp), style = wsText(16f, 24f, 400, muted).copy(textAlign = TextAlign.Center))
         val current = services.plan ?: "free"
         PlanCards.forEach { p ->
             val price = prices?.pricesByInterval?.month?.firstOrNull { it.productCode == p.code }?.monthlyAmount
             val shape = RoundedCornerShape(16.dp)
-            Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(bottom = 16.dp).clip(shape).background(if (p.popular) Color(0xFFECFDF5) else Color.White).border(if (p.popular) 2.dp else 1.dp, if (p.popular) Color(0xFF6EE7B7) else Color(0xFFE5E7EB), shape).padding(20.dp)) {
+            Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(bottom = 16.dp).clip(shape).background(if (p.popular) (if (dk) Color(0x1A10B981) else Color(0xFFECFDF5)) else if (dk) Color.Transparent else Color.White).border(if (p.popular) 2.dp else 1.dp, if (p.popular) (if (dk) Color(0xFF059669) else Color(0xFF6EE7B7)) else if (dk) Color(0xFF27272A) else Color(0xFFE5E7EB), shape).padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    BasicText(p.name, modifier = Modifier.weight(1f), style = wsText(18f, 28f, 600, Color(0xFF09090B)))
+                    BasicText(p.name, modifier = Modifier.weight(1f), style = wsText(18f, 28f, 600, head))
                     if (p.popular) BasicText("Popular", modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF16A34A)).padding(horizontal = 10.dp, vertical = 2.dp), style = wsText(12f, 16f, 600, Color.White))
                 }
-                BasicText(p.tag, style = wsText(14f, 20f, 400, if (p.popular) green else Color(0xFF6B7280)))
+                BasicText(p.tag, style = wsText(14f, 20f, 400, if (p.popular) green else muted))
                 Row(Modifier.padding(vertical = 16.dp), verticalAlignment = Alignment.Bottom) {
-                    BasicText(if (price != null) "$${price / 100}" else if (p.code == "free") "$0" else "…", style = wsText(36f, 40f, 700, if (p.popular) green else Color(0xFF09090B)))
-                    BasicText(" /month", modifier = Modifier.padding(bottom = 6.dp), style = wsText(14f, 20f, 400, Color(0xFF6B7280)))
+                    BasicText(if (price != null) "$${price / 100}" else if (p.code == "free") "$0" else "…", style = wsText(36f, 40f, 700, if (p.popular) green else head))
+                    BasicText(" /month", modifier = Modifier.padding(bottom = 6.dp), style = wsText(14f, 20f, 400, muted))
                 }
                 p.perks.forEach { (t, sub) ->
-                    Column(Modifier.padding(bottom = 10.dp)) {
-                        BasicText("✓  $t", style = wsText(14f, 20f, 400, Color(0xFF4B5563)))
-                        if (sub != null) BasicText(sub, modifier = Modifier.padding(start = 20.dp), style = wsText(12f, 16f, 400, Color(0xFF9CA3AF)))
+                    val hot = t.startsWith("Access to premium")
+                    Row(Modifier.padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.size(20.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (hot) (if (dk) Color(0x3310B981) else Color(0xFFD1FAE5)) else if (dk) Color(0x8027272A) else Color(0xFFF4F4F5)), contentAlignment = Alignment.Center) {
+                            LucideIcon(Lucide.Check, 12.dp, if (hot) (if (dk) Color(0xFF34D399) else green) else muted)
+                        }
+                        Column {
+                            BasicText(t, style = wsText(14f, 20f, if (hot) 500 else 400, if (hot) head else perk))
+                            if (sub != null) BasicText(sub, style = wsText(12f, 16f, 400, subInk))
+                        }
                     }
                 }
                 Box(
-                    Modifier.padding(top = 12.dp).fillMaxWidth().height(40.dp).clip(RoundedCornerShape(8.dp)).background(if (p.popular) green else Color(0xFF09090B)).tapNoRipple {
+                    Modifier.padding(top = 12.dp).fillMaxWidth().height(40.dp).clip(RoundedCornerShape(8.dp)).background(if (p.popular) green else if (dk) Color(0xFFFAFAFA) else Color(0xFF09090B)).tapNoRipple {
                         if (p.code == "free" || p.code == current) onClose() else services.showToast("Subscribe on websim.com/plan")
                     },
                     contentAlignment = Alignment.Center,
-                ) { BasicText(if (p.code == current && p.code != "free") "Current plan" else p.cta, style = wsText(14f, 20f, 600, Color.White)) }
+                ) { BasicText(if (p.code == current && p.code != "free") "Current plan" else p.cta, style = wsText(14f, 20f, 600, if (dk && !p.popular) Color(0xFF09090B) else Color.White)) }
             }
         }
     }
@@ -213,12 +227,13 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
     val grey = if (c.dark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
     val shape = RoundedCornerShape(8.dp)
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    var settings by remember { mutableStateOf<dev.segually.websim.data.UserSettings?>(null) }
-    var balance by remember { mutableStateOf<Long?>(null) }
-    var apps by remember { mutableStateOf<List<dev.segually.websim.data.ConnectedApp>?>(null) }
+    var settings by remember { mutableStateOf<dev.segually.websim.data.UserSettings?>(services.peek("userSettings")) }
+    var balance by remember { mutableStateOf<Long?>(services.peek<dev.segually.websim.data.Balances>("balances")?.let { it.credit + it.subscriptionCredit }) }
+    var apps by remember { mutableStateOf<List<dev.segually.websim.data.ConnectedApp>?>(services.peek("connectedApps")) }
     var themeMenu by remember { mutableStateOf(false) }
-    var identities by remember { mutableStateOf<List<String>>(emptyList()) }
-    var integrations by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    var identities by remember { mutableStateOf<List<String>>(services.peek("identities") ?: emptyList()) }
+    var integrations by remember { mutableStateOf<Map<String, Boolean>>(services.peek("integrations") ?: emptyMap()) }
+    var subs by remember { mutableStateOf<List<Pair<String, dev.segually.websim.data.ApiProject?>>?>(services.peek("subscriptions")) }
     var showAll by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var creditsTip by remember { mutableStateOf(false) }
@@ -226,11 +241,14 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
     var draft by remember { mutableStateOf("") }
     var nameOk by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) {
-        runCatching { services.api.identities() }.onSuccess { identities = it }
-        runCatching { services.api.integrationStatus() }.onSuccess { integrations = it }
-        runCatching { services.api.userSettings() }.onSuccess { settings = it }
-        runCatching { services.api.balances() }.onSuccess { balance = it.credit + it.subscriptionCredit }
-        runCatching { services.api.connectedApps() }.onSuccess { apps = it }
+        kotlinx.coroutines.coroutineScope {
+            launch { services.fetchCached("identities") { services.api.identities() }?.let { identities = it } }
+            launch { services.fetchCached("integrations") { services.api.integrationStatus() }?.let { integrations = it } }
+            launch { services.fetchCached("userSettings") { services.api.userSettings() }?.let { settings = it } }
+            launch { services.fetchCached("balances") { services.api.balances() }?.let { balance = it.credit + it.subscriptionCredit } }
+            launch { services.fetchCached("connectedApps") { services.api.connectedApps() }?.let { apps = it } }
+            launch { services.fetchCached("subscriptions") { services.api.projectSubscriptions() }?.let { subs = it } }
+        }
     }
     fun linkProvider(p: dev.segually.websim.auth.AuthProvider) { scope.launch { services.api.linkIdentity(p)?.let { services.showToast(it) } } }
     fun save(field: String, value: Boolean?, text: String? = null) {
@@ -241,7 +259,7 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
     }
     @Composable fun Section(title: String) = BasicText(title, modifier = Modifier.padding(top = 24.dp, bottom = 8.dp), style = wsText(16f, 24f, 600, c.titleStrong))
     @Composable fun Switch(on: Boolean, onChange: (Boolean) -> Unit) {
-        Box(Modifier.size(width = 40.dp, height = 24.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (on) Color(0xFF3E63DD) else if (c.dark) Color(0xFF404040) else Color(0xFFD4D4D8)).tapNoRipple { onChange(!on) }.padding(2.dp)) {
+        Box(Modifier.size(width = 40.dp, height = 24.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (on) (if (c.dark) Color(0xFF2563EB) else Color(0xFF3B82F6)) else if (c.dark) Color(0xFF404040) else Color(0xFFD4D4D8)).tapNoRipple { onChange(!on) }.padding(2.dp)) {
             Box(Modifier.align(if (on) Alignment.CenterEnd else Alignment.CenterStart).size(20.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White))
         }
     }
@@ -252,14 +270,14 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
         }
     }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).tapNoRipple(onClose).padding(top = topInset, bottom = bottomInset), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = 448.dp).fillMaxWidth().padding(16.dp).clip(shape).background(if (c.dark) Color(0xFF18181B) else Color.White).tapNoRipple { }.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(24.dp)) {
+        Column(Modifier.widthIn(max = 448.dp).fillMaxWidth().padding(16.dp).clip(shape).background(if (c.dark) Color(0xFF09090B) else Color.White).border(1.dp, if (c.dark) Color(0xFF27272A) else Color(0xFFE4E4E7), shape).tapNoRipple { }.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 LucideIcon(Lucide.Settings, 18.dp, c.titleStrong)
                 Spacer(Modifier.width(8.dp))
                 BasicText("Settings", modifier = Modifier.weight(1f), style = wsText(18f, 28f, 600, c.titleStrong))
                 Box(Modifier.size(24.dp).tapNoRipple(onClose), contentAlignment = Alignment.Center) { LucideIcon(Lucide.X, 16.dp, grey) }
             }
-            Column(Modifier.padding(top = 20.dp).fillMaxWidth().clip(shape).border(1.dp, if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB), shape).padding(12.dp)) {
+            Column(Modifier.padding(top = 20.dp).fillMaxWidth().clip(shape).background(if (c.dark) Color(0x8027272A) else Color(0x80F4F4F5)).border(1.dp, if (c.dark) Color(0xFF27272A) else Color(0xFFE4E4E7), shape).padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.size(64.dp).clip(androidx.compose.foundation.shape.CircleShape)) { if (avatar != null) Image(avatar, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                 BasicText("@${name ?: ""}", modifier = Modifier.weight(1f), style = wsText(18f, 28f, 400, c.text))
@@ -307,7 +325,7 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
                     BasicText("Current Plan", style = wsText(14f, 20f, 600, c.text))
                     BasicText(plan, style = wsText(12f, 16f, 400, grey))
                 }
-                BasicText("Manage Plan", modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFF3E63DD)).tapNoRipple { services.openPage = "plan" }.padding(horizontal = 12.dp, vertical = 8.dp), style = wsText(14f, 20f, 500, Color.White))
+                BasicText("Manage Plan", modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(if (c.dark) Color(0xFF438EEF) else Color(0xFF3182ED)).tapNoRipple { services.openPage = "plan" }.padding(horizontal = 12.dp, vertical = 8.dp), style = wsText(14f, 20f, 500, Color.White))
             }
             Row(Modifier.padding(top = 16.dp).fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
                 BasicText("Theme", modifier = Modifier.weight(1f), style = wsText(14f, 20f, 600, c.text))
@@ -337,7 +355,21 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
             Toggle("When you receive a comment", st?.replyEmails ?: true) { save("reply_emails", it) }
             Section("App Notifications")
             BasicText("Apps you've allowed to send notifications to your websim inbox.", style = wsText(14f, 20f, 400, grey))
-            BasicText("Apps you allow to notify you will appear here.", modifier = Modifier.padding(top = 8.dp), style = wsText(14f, 20f, 400, grey))
+            val subList = subs.orEmpty()
+            if (subList.isEmpty()) BasicText("Apps you allow to notify you will appear here.", modifier = Modifier.padding(top = 8.dp), style = wsText(14f, 20f, 400, grey))
+            else Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                subList.forEach { (pid, proj) ->
+                    var on by remember(pid) { mutableStateOf(true) }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LaunchedEffect(pid) { services.ensureProject(pid) }
+                        val src = proj?.thumbnail?.url ?: services.projectCache[pid]?.thumbnailSource
+                        val img = dev.segually.websim.data.rememberImage(services.images, src?.let { services.images.thumbnailUrl(it) })
+                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(6.dp)).background(if (c.dark) Color(0xFF262626) else Color(0xFFF3F4F6))) { if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter) }
+                        BasicText(if (proj != null) proj.title?.ifBlank { null } ?: "Untitled" else "Unavailable project", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f).tapNoRipple { if (proj != null) scope.launch { services.openProjectById(pid) } }, style = wsText(14f, 20f, 400, if (proj != null) c.text else grey))
+                        Switch(on) { v -> on = v; scope.launch { runCatching { services.api.setSubscribed(pid, v) }.onFailure { on = !v; services.showToast(if (v) "Could not turn notifications back on" else "Could not mute this project") } } }
+                    }
+                }
+            }
             services.api.background?.let { bg ->
                 var on by remember { mutableStateOf(bg.isEnabled()) }
                 // Android asks for permissions on its own screen, so look again when we come back.
@@ -372,13 +404,13 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
             Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, ruleBorder, shape)) {
                 ConnRow("ChatGPT", integrations["chatgpt"] == true, onTap = { chatgptDialog = true })
                 Box(Modifier.fillMaxWidth().height(1.dp).background(ruleBorder))
-                ConnRow("Claude", integrations["claude"] == true, detail = if (integrations["claude"] == true) "Signed in" else "Not signed in. Choose “Use your Claude plan” in a build’s model picker.", onTap = { scope.launch { runCatching { services.api.claudeSignOut() }.onSuccess { integrations = integrations + ("claude" to false); services.showToast("Signed out of Claude") }.onFailure { services.showToast("Failed to sign out of Claude") } } })
+                ConnRow("Claude", integrations["claude"] == true, detail = if (integrations["claude"] == true) "Signed in" else "Not signed in. Choose “Use your Claude plan” in a build’s model picker.", onTap = { integrations = integrations + ("claude" to false); services.showToast("Signed out of Claude"); scope.launch { runCatching { services.api.claudeSignOut() }.onFailure { integrations = integrations + ("claude" to true); services.showToast("Failed to sign out of Claude") } } })
                 Box(Modifier.fillMaxWidth().height(1.dp).background(ruleBorder))
-                ConnRow("YouTube", integrations["youtube"] == true, action = "Connect YouTube", onTap = if (integrations["youtube"] == true) ({ scope.launch { runCatching { services.api.youtubeUnlink() }.onSuccess { integrations = integrations + ("youtube" to false); services.showToast("YouTube disconnected") }.onFailure { services.showToast("Failed to disconnect YouTube") } } }) else null)
+                ConnRow("YouTube", integrations["youtube"] == true, action = "Connect YouTube", onTap = if (integrations["youtube"] == true) ({ integrations = integrations + ("youtube" to false); services.showToast("YouTube disconnected"); scope.launch { runCatching { services.api.youtubeUnlink() }.onFailure { integrations = integrations + ("youtube" to true); services.showToast("Failed to disconnect YouTube") } } }) else null)
                 Box(Modifier.fillMaxWidth().height(1.dp).background(ruleBorder))
                 ConnRow("TikTok", integrations["tiktok"] == true, onTap = {
                     scope.launch {
-                        if (integrations["tiktok"] == true) runCatching { services.api.tiktokUnlink() }.onSuccess { integrations = integrations + ("tiktok" to false); services.showToast("TikTok disconnected") }.onFailure { services.showToast("Failed to disconnect TikTok") }
+                        if (integrations["tiktok"] == true) { integrations = integrations + ("tiktok" to false); services.showToast("TikTok disconnected"); runCatching { services.api.tiktokUnlink() }.onFailure { integrations = integrations + ("tiktok" to true); services.showToast("Failed to disconnect TikTok") } }
                         else {
                             services.api.startTikTokConnect()?.let { services.showToast(it); return@launch }
                             repeat(60) { kotlinx.coroutines.delay(2000); if (runCatching { services.api.integrationStatus() }.getOrNull()?.get("tiktok") == true) { integrations = integrations + ("tiktok" to true); return@launch } }
@@ -399,13 +431,15 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
 @Composable
 private fun CreditsPanel(services: AppServices, landscape: Boolean, topInset: Dp, bottomInset: Dp, onClose: () -> Unit) {
     val c = WsTheme.colors
-    var balance by remember { mutableStateOf<Long?>(null) }
-    var rewards by remember { mutableStateOf<List<dev.segually.websim.data.Reward>>(emptyList()) }
+    var balance by remember { mutableStateOf<Long?>(services.peek<dev.segually.websim.data.Balances>("balances")?.let { it.credit + it.subscriptionCredit }) }
+    var rewards by remember { mutableStateOf<List<dev.segually.websim.data.Reward>>(services.peek("rewards") ?: emptyList()) }
     var about by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(Unit) {
-        runCatching { services.api.balances() }.onSuccess { balance = it.credit + it.subscriptionCredit }
-        runCatching { services.api.rewards() }.onSuccess { rewards = it }
+        kotlinx.coroutines.coroutineScope {
+            launch { services.fetchCached("balances") { services.api.balances() }?.let { balance = it.credit + it.subscriptionCredit } }
+            launch { services.fetchCached("rewards") { services.api.rewards() }?.let { rewards = it } }
+        }
     }
     val grey = if (c.dark) Color(0xFF9CA3AF) else Color(0xFF4B5563)
     val card = if (c.dark) Color(0xFF262626) else Color.White
@@ -429,7 +463,7 @@ private fun CreditsPanel(services: AppServices, landscape: Boolean, topInset: Dp
                     BasicText("$amount", style = wsText(14f, 20f, if (bold) 700 else 400, if (bold) c.text else grey))
                     LucideIcon(WsIcons.Credits, 12.dp, if (bold) c.text else grey)
                 }
-                if (action != null) BasicText(action, modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFF3E63DD).copy(alpha = 0.12f)).padding(horizontal = 8.dp, vertical = 4.dp), style = wsText(12f, 16f, 500, Color(0xFF3E63DD)))
+                if (action != null) BasicText(action, modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(if (c.dark) Color(0x3C2F62FF) else Color(0x120047F1)).padding(horizontal = 8.dp, vertical = 4.dp), style = wsText(12f, 16f, 500, if (c.dark) Color(0xFF9EB1FF) else Color(0xC5002BB7)))
             }
             if (dot) Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFFEF4444)))
         }
@@ -569,7 +603,7 @@ private fun ChatGptDialog(services: AppServices, connected: Boolean, onClose: ()
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                     Btn("Cancel", null, c.text) { onClose() }
                     Btn(if (busy) "Disconnecting…" else "Disconnect ChatGPT", Color(0xFFE5484D), Color.White) {
-                        if (!busy) { busy = true; scope.launch { runCatching { services.api.openaiDisconnect() }.onSuccess { onChanged(false); onClose() }.onFailure { services.showToast("Failed to disconnect ChatGPT"); busy = false } } }
+                        if (!busy) { busy = true; onChanged(false); onClose(); scope.launch { runCatching { services.api.openaiDisconnect() }.onFailure { onChanged(true); services.showToast("Failed to disconnect ChatGPT") } } }
                     }
                 }
             } else if (done != null) {

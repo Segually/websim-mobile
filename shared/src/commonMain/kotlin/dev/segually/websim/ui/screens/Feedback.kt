@@ -1,5 +1,9 @@
 package dev.segually.websim.ui.screens
 
+import com.composables.icons.lucide.CircleCheck
+import com.composables.icons.lucide.Lucide
+import dev.segually.websim.ui.LucideIcon
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -184,6 +188,13 @@ fun ToastHost(services: AppServices, mobile: Boolean, rightOffset: Dp, modifier:
             .clip(shape).background(if (dark) Color(0xFF000000) else Color.White)
             .border(1.dp, if (dark) Color(0xFF333333) else Color(0xFFEDEDED), shape).padding(16.dp),
     ) {
-        BasicText(message, style = wsText(13f, 16f, 400, if (dark) Color(0xFFFAFAFA) else Color(0xFF171717)))
+        val ink = if (dark) Color(0xFFFCFCFC) else Color(0xFF171717)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (services.toastSuccess) LucideIcon(Lucide.CircleCheck, 16.dp, ink)
+            BasicText(message, modifier = Modifier.weight(1f), style = wsText(13f, 16f, 400, if (dark) Color(0xFFFAFAFA) else Color(0xFF171717)))
+            services.toastAction?.let { (label, run) ->
+                BasicText(label, modifier = Modifier.height(24.dp).clip(RoundedCornerShape(4.dp)).background(ink).tapNoRipple { services.dismissToast(message); run() }.padding(horizontal = 8.dp).wrapContentHeight(Alignment.CenterVertically), style = wsText(12f, 16f, 500, if (dark) Color(0xFF000000) else Color.White))
+            }
+        }
     }
 }

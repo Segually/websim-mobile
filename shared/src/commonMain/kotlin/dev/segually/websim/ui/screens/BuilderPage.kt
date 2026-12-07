@@ -77,7 +77,7 @@ fun BuilderPage(info: BuilderInfo, services: AppServices, landscape: Boolean, to
     DisposableEffect(chat) { chat.start(); onDispose { chat.stop() } }
     LaunchedEffect(chat) { services.ensureProject(info.projectId); services.projectCache[info.projectId]?.project?.currentVersion?.let { chat.adopt(it) } }
     var tab by remember { mutableStateOf("build") }
-    val bg = if (c.dark) Color(0xFF0A0A0A) else Color(0xFFF4F4F5)
+    val bg = if (c.dark) Color(0xFF09090B) else Color(0xFFF4F4F5)
     Column(Modifier.fillMaxSize().background(bg).padding(top = topInset, bottom = bottomInset)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (landscape) Row(Modifier.fillMaxSize()) {
@@ -119,16 +119,16 @@ private fun PreviewPlaceholder(chat: BuilderChat) {
 @Composable
 internal fun BuilderPanel(chat: BuilderChat, services: AppServices, tab: String, setTab: (String) -> Unit) {
     val c = WsTheme.colors
-    val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
+    val grey = if (c.dark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
     val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFD4D4D8)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.clip(RoundedCornerShape(10.dp)).background(if (c.dark) Color(0xFF262626) else Color(0xFFE5E7EB)).border(1.dp, line, RoundedCornerShape(10.dp)).padding(2.dp)) {
+            Row(Modifier.clip(RoundedCornerShape(10.dp)).background(if (c.dark) Color(0x12FFFFFF) else Color(0x99E5E7EB)).border(1.dp, line, RoundedCornerShape(10.dp)).padding(2.dp)) {
                 @Composable fun Seg(label: String, id: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
                     val on = tab == id || (id == "build" && tab != "history")
-                    Row(Modifier.clip(RoundedCornerShape(8.dp)).background(if (on) (if (c.dark) Color(0xFF1E3A8A).copy(alpha = 0.6f) else Color(0xFFDBEAFE)) else Color.Transparent).tapNoRipple { setTab(id) }.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        LucideIcon(icon, 14.dp, if (on) Color(0xFF2563EB) else grey)
-                        BasicText(label, style = wsText(14f, 20f, 500, if (on) Color(0xFF2563EB) else grey))
+                    Row(Modifier.clip(RoundedCornerShape(8.dp)).background(if (on) Color(0x263B82F6) else Color.Transparent).tapNoRipple { setTab(id) }.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LucideIcon(icon, 14.dp, if (on) (if (c.dark) Color(0xFF93C5FD) else Color(0xFF1D4ED8)) else grey)
+                        BasicText(label, style = wsText(14f, 20f, 500, if (on) (if (c.dark) Color(0xFF93C5FD) else Color(0xFF1D4ED8)) else grey))
                     }
                 }
                 Seg("Build", "build", Lucide.Hammer); Seg("History", "history", Lucide.History)
@@ -155,7 +155,7 @@ private fun PostSheet(chat: BuilderChat, services: AppServices, onDone: () -> Un
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
+    val grey = if (c.dark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
     val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFD4D4D8)
     androidx.compose.ui.window.Popup(alignment = Alignment.BottomCenter, onDismissRequest = onDismiss, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)).tapNoRipple(onDismiss), contentAlignment = Alignment.BottomCenter) {
@@ -189,7 +189,7 @@ private fun PostSheet(chat: BuilderChat, services: AppServices, onDone: () -> Un
 @Composable
 private fun ChatPane(chat: BuilderChat, services: AppServices) {
     val c = WsTheme.colors
-    val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
+    val grey = if (c.dark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
     val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB)
     val list = rememberLazyListState()
     LaunchedEffect(chat.messages.size, chat.messages.lastOrNull()) { if (chat.messages.isNotEmpty()) list.animateScrollToItem(chat.messages.lastIndex) }
@@ -203,7 +203,7 @@ private fun ChatPane(chat: BuilderChat, services: AppServices) {
                 items(chat.messages.size) { i ->
                     when (val m = chat.messages[i]) {
                         is ChatMsg.User -> Box(Modifier.fillMaxWidth().padding(start = 40.dp), contentAlignment = Alignment.CenterEnd) {
-                            Column(Modifier.clip(RoundedCornerShape(16.dp)).background(if (c.dark) Color(0xFF262626) else Color(0xFFF4F4F5)).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                            Column(Modifier.clip(RoundedCornerShape(16.dp)).background(if (c.dark) Color(0xFF262626) else Color(0xFFF3F4F6)).padding(horizontal = 16.dp, vertical = 8.dp)) {
                                 if (m.files.isNotEmpty()) Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     m.files.forEach { a ->
                                         val bmp = remember(a) { a.image?.let { runCatching { it.decodeToImageBitmap() }.getOrNull() } }
@@ -215,7 +215,7 @@ private fun ChatPane(chat: BuilderChat, services: AppServices) {
                             }
                         }
                         is ChatMsg.Agent -> BasicText(m.text, style = wsText(15f, 24f, 400, c.text))
-                        is ChatMsg.Tool -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).border(1.dp, line, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        is ChatMsg.Tool -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(if (c.dark) Color(0x6627272A) else Color(0x66F4F4F5)).border(1.dp, line, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             LucideIcon(Lucide.SquareTerminal, 14.dp, grey)
                             BasicText(m.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), style = wsText(12f, 16f, 400, grey).copy(fontFamily = FontFamily.Monospace))
                             if (m.status != "completed") BasicText("…", style = wsText(12f, 16f, 400, grey))
@@ -225,7 +225,7 @@ private fun ChatPane(chat: BuilderChat, services: AppServices) {
                             LucideIcon(WsIcons.Credits, 10.dp, grey)
                             BasicText(" this turn", style = wsText(12f, 16f, 400, grey))
                         }
-                        is ChatMsg.Notice -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(1.dp, line, RoundedCornerShape(10.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        is ChatMsg.Notice -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (c.dark) Color(0x8027272A) else Color(0x80F4F4F5)).border(1.dp, line, RoundedCornerShape(10.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             LucideIcon(Lucide.Info, 14.dp, grey); BasicText(m.text, style = wsText(13f, 20f, 400, grey))
                         }
                     }
@@ -240,7 +240,7 @@ private fun ChatPane(chat: BuilderChat, services: AppServices) {
 @Composable
 private fun ChatComposer(chat: BuilderChat, services: AppServices) {
     val c = WsTheme.colors
-    val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
+    val grey = if (c.dark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
     val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB)
     var draft by remember { mutableStateOf("") }
     val files = remember { androidx.compose.runtime.mutableStateListOf<dev.segually.websim.platform.PickedFile>() }
@@ -251,7 +251,7 @@ private fun ChatComposer(chat: BuilderChat, services: AppServices) {
             draft = ""; files.clear()
         }
     }
-    Column(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF1F1F1F) else Color.White).border(1.dp, line, RoundedCornerShape(12.dp))) {
+    Column(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF171717) else Color.White).border(1.dp, line, RoundedCornerShape(12.dp))) {
         Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp, vertical = 12.dp)) {
             if (draft.isEmpty()) BasicText(if (chat.messages.any { it is ChatMsg.Tool }) "What would you like to change?" else "What would you like to build?", style = wsText(16f, 24f, 400, c.placeholder))
             BasicTextField(draft, { draft = it }, textStyle = wsText(16f, 24f, 400, c.text), cursorBrush = SolidColor(c.text), modifier = Modifier.fillMaxSize())
@@ -271,7 +271,7 @@ private fun ChatComposer(chat: BuilderChat, services: AppServices) {
                 BasicText("Attach files", style = wsText(12f, 16f, 400, grey))
             }
             Box(Modifier.weight(1f))
-            BasicText("Websim Agent", style = wsText(12f, 16f, 400, grey))
+            AgentPicker(chat, services)
             val can = (draft.isNotBlank() || files.isNotEmpty()) && !chat.busy && chat.connected
             BasicText(if (chat.busy) "…" else "Send", modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (can) Color(0xFF3E63DD) else Color(0xFF9CA3AF)).tapNoRipple { if (can) send() }.padding(horizontal = 10.dp, vertical = 4.dp), style = wsText(12f, 16f, 500, Color.White))
         }
@@ -281,32 +281,35 @@ private fun ChatComposer(chat: BuilderChat, services: AppServices) {
 @Composable
 internal fun HistoryPane(chat: BuilderChat, services: AppServices, onTab: (String) -> Unit) {
     val c = WsTheme.colors
-    var rows by remember { mutableStateOf<List<dev.segually.websim.data.RevisionRow>?>(null) }
+    var rows by remember { mutableStateOf<List<dev.segually.websim.data.RevisionRow>?>(services.peek("revisions:${chat.info.projectId}")) }
     var live by remember { mutableStateOf<Int?>(null) }
     var reload by remember { mutableStateOf(0) }
     LaunchedEffect(chat.info.projectId, chat.version, reload) {
         if (reload > 0) services.ensureProject(chat.info.projectId, force = true)
-        runCatching { services.api.revisions(chat.info.projectId) }.onSuccess { rows = it }
+        services.fetchCached("revisions:${chat.info.projectId}") { services.api.revisions(chat.info.projectId) }?.let { rows = it }
         services.ensureProject(chat.info.projectId)
         live = services.projectCache[chat.info.projectId]?.project?.currentVersion
     }
     val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFD4D4D8)
-    val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
+    val grey = if (c.dark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val list = rows
         if (list == null) item { BasicText("Loading…", style = wsText(14f, 20f, 400, c.muted)) }
         else items(list.size, key = { list[it].version }) { i ->
             val r = list[i]
             val isLive = r.version == (live ?: list.firstOrNull { !it.draft }?.version)
-            if (r.draft) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.dp, Color(0xFFFDBA74), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (r.draft) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0x33431407) else Color(0x80FFF7ED)).border(1.dp, if (c.dark) Color(0x66FB923C) else Color(0xCCFDBA74), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 BasicText("v${r.version}", style = wsText(12f, 16f, 600, grey)); BasicText("  Draft", modifier = Modifier.weight(1f), style = wsText(12f, 16f, 400, grey))
-                BasicText("draft", modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFFFFEDD5)).padding(horizontal = 6.dp, vertical = 2.dp), style = wsText(10f, 12f, 600, Color(0xFFEA580C)))
-            } else Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (isLive) (if (c.dark) Color(0xFF1E293B) else Color(0xFFE8EDF8)) else (if (c.dark) Color(0xFF1F1F1F) else Color.White)).border(1.dp, if (isLive) Color(0xFF3B82F6) else line, RoundedCornerShape(8.dp)).padding(6.dp)) {
+                BasicText("draft", modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0x1AF97316)).padding(horizontal = 6.dp, vertical = 2.dp), style = wsText(10f, 12f, 600, if (c.dark) Color(0xFFFDBA74) else Color(0xFFEA580C)))
+            } else Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (isLive) (if (c.dark) Color(0x1A3B82F6) else Color(0x0F3B82F6)) else (if (c.dark) Color(0xFF1F1F1F) else Color.White)).border(1.dp, if (isLive) Color(0xFF3B82F6) else line, RoundedCornerShape(8.dp)).padding(6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                BasicText(if (isLive) "v${r.version} · Live" else "v${r.version}", modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(if (isLive) Color(0xFFDBEAFE) else (if (c.dark) Color(0xFF262626) else Color.White)).border(1.dp, if (isLive) Color(0xFF93C5FD) else line, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp), style = wsText(12f, 16f, 600, if (isLive) Color(0xFF2563EB) else c.text))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BasicText(if (isLive) "v${r.version} · Live" else "v${r.version}", modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(if (isLive) Color(0x1A3B82F6) else (if (c.dark) Color(0xFF262626) else Color.White)).border(1.dp, if (isLive) Color(0xFF3B82F6).copy(alpha = 0.5f) else line, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp), style = wsText(12f, 16f, 600, if (isLive) (if (c.dark) Color(0xFF93C5FD) else Color(0xFF2563EB)) else c.text))
+                r.from?.let { BasicText("↳ from v$it", maxLines = 1, style = wsText(12f, 16f, 400, grey)) }
                 }
-                VersionMenu(chat, services, r, isLive, onViewSource = { chat.sourceVersion = r.version; onTab("assets") }, onChanged = { reload++ })
+                }
+                VersionMenu(chat, services, r, isLive, onViewSource = { chat.sourceVersion = r.version; onTab("assets") }, onChanged = { reload++ }, onPin = { live = it }, onDelete = { v -> rows = rows?.filter { it.version != v } })
                 }
                 Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     val img = dev.segually.websim.data.rememberImage(services.images, r.screenshot?.let { services.images.thumbnailUrl(it) })
@@ -324,27 +327,27 @@ internal fun HistoryPane(chat: BuilderChat, services: AppServices, onTab: (Strin
 }
 
 @Composable
-private fun VersionMenu(chat: BuilderChat, services: AppServices, r: dev.segually.websim.data.RevisionRow, isLive: Boolean, onViewSource: () -> Unit, onChanged: () -> Unit) {
+private fun VersionMenu(chat: BuilderChat, services: AppServices, r: dev.segually.websim.data.RevisionRow, isLive: Boolean, onViewSource: () -> Unit, onChanged: () -> Unit, onPin: (Int) -> Unit = {}, onDelete: (Int) -> Unit = {}) {
     val c = WsTheme.colors
     val scope = rememberCoroutineScope()
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var open by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
-    val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
+    val grey = if (c.dark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
     Box {
         Box(Modifier.size(28.dp).tapNoRipple { open = true }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.EllipsisVertical, 16.dp, grey) }
         if (open) androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, onDismissRequest = { open = false; confirm = false }) {
             Column(Modifier.width(180.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF262626) else Color.White).border(1.dp, if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(vertical = 4.dp)) {
                 @Composable fun Item(label: String, color: Color = c.text, onClick: () -> Unit) = BasicText(label, modifier = Modifier.fillMaxWidth().tapNoRipple(onClick).padding(horizontal = 12.dp, vertical = 8.dp), style = wsText(14f, 20f, 400, color))
                 if (!confirm) {
-                    if (!isLive) Item("Pin to Live") { open = false; scope.launch { runCatching { services.api.pinVersion(chat.info.projectId, r.version) }.onSuccess { onChanged() }.onFailure { services.showToast("Couldn't pin this version") } } }
+                    if (!isLive) Item("Pin to Live") { open = false; onPin(r.version); scope.launch { runCatching { services.api.pinVersion(chat.info.projectId, r.version) }.onSuccess { onChanged() }.onFailure { onChanged(); services.showToast("Couldn't pin this version") } } }
                     Item("Remix from here") { open = false; scope.launch { services.startBuilder(chat.info.projectId, r.version, remix = true) } }
                     Item("Copy link") { open = false; clipboard.setText(androidx.compose.ui.text.AnnotatedString("https://websim.com/p/${chat.info.projectId}/${r.version}")); services.showToast("Link copied") }
                     Item("View source") { open = false; onViewSource() }
                     Item("Delete version…", Color(0xFFDC2626)) { confirm = true }
                 } else {
                     BasicText("Delete v${r.version}? This can't be undone.", modifier = Modifier.padding(12.dp), style = wsText(13f, 18f, 400, c.text))
-                    Item("Delete", Color(0xFFDC2626)) { open = false; confirm = false; scope.launch { runCatching { services.api.deleteVersion(chat.info.projectId, r.version) }.onSuccess { onChanged() }.onFailure { services.showToast("Couldn't delete this version") } } }
+                    Item("Delete", Color(0xFFDC2626)) { open = false; confirm = false; onDelete(r.version); scope.launch { runCatching { services.api.deleteVersion(chat.info.projectId, r.version) }.onSuccess { onChanged() }.onFailure { onChanged(); services.showToast("Couldn't delete this version") } } }
                     Item("Cancel") { confirm = false; open = false }
                 }
             }
@@ -359,15 +362,27 @@ internal fun ProjectSettingsPane(chat: BuilderChat, services: AppServices, onClo
     val id = chat.info.projectId
     LaunchedEffect(id) { services.ensureProject(id) }
     val p = services.projectCache[id]?.project
-    val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
+    val grey = if (c.dark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
     val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFD4D4D8)
     var title by remember(p?.id, p?.title) { mutableStateOf(p?.title ?: "") }
     var desc by remember(p?.id, p?.description) { mutableStateOf(p?.description ?: "") }
     var menu by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf(false) }
+    // Shown at once; dropped again if the server refuses (then the cached project shows through).
+    var over by remember { mutableStateOf(mapOf<String, Any>()) }
     fun save(vararg f: Pair<String, Any>) = scope.launch {
-        runCatching { services.api.patchProject(id, mapOf(*f)) }.onSuccess { services.ensureProject(id, force = true) }.onFailure { services.showToast("Couldn't save") }
+        val keys = f.map { it.first }; val prev = over
+        over = over + f
+        runCatching { services.api.patchProject(id, mapOf(*f)) }
+            .onSuccess { services.ensureProject(id, force = true); over = over - keys.toSet() }
+            .onFailure { over = prev - keys.toSet(); services.showToast("Couldn't save") }
     }
+    val pTitle = over["title"] as? String ?: p?.title ?: ""
+    val pDesc = over["description"] as? String ?: p?.description ?: ""
+    val pPosted = over["posted"] as? Boolean ?: (p?.posted == true)
+    val pVis = over["visibility"] as? String ?: p?.visibility
+    val pComments = over["comments_mode"] as? String ?: p?.commentsMode
+    val pImprove = over["allow_automatic_improvements"] as? Boolean ?: (p?.allowAutomaticImprovements != false)
     @Composable fun Label(t: String) = BasicText(t, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp), style = wsText(14f, 20f, 600, c.titleStrong))
     @Composable fun Select(key: String, current: String, options: List<Triple<String, String, () -> Unit>>) {
         Box {
@@ -384,33 +399,35 @@ internal fun ProjectSettingsPane(chat: BuilderChat, services: AppServices, onClo
             }
         }
     }
-    val view = when { p?.posted == true -> "Posted"; p?.visibility == "public" -> "Public"; p?.visibility == "unlisted" -> "Unlisted"; p?.visibility == "private" -> "Private"; else -> "Public" }
+    val view = when { pPosted -> "Posted"; pVis == "public" -> "Public"; pVis == "unlisted" -> "Unlisted"; pVis == "private" -> "Private"; else -> "Public" }
     androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
         item {
             Box(Modifier.fillMaxWidth()) {
                 if (title.isEmpty()) BasicText("Untitled", style = wsText(20f, 28f, 700, c.placeholder))
                 BasicTextField(title, { title = it }, singleLine = true, textStyle = wsText(20f, 28f, 700, c.titleStrong), cursorBrush = SolidColor(c.text), modifier = Modifier.fillMaxWidth())
             }
-            if (title != (p?.title ?: "") && title.isNotBlank()) BasicText("Save title", modifier = Modifier.padding(top = 4.dp).tapNoRipple { save("title" to title.trim()) }, style = wsText(13f, 18f, 500, Color(0xFF3B82F6)))
+            if (title != pTitle && title.isNotBlank()) BasicText("Save title", modifier = Modifier.padding(top = 4.dp).tapNoRipple { save("title" to title.trim()) }, style = wsText(13f, 18f, 500, Color(0xFF3B82F6)))
             Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 if (desc.isEmpty()) BasicText("Add a description...", style = wsText(14f, 20f, 400, c.placeholder))
                 BasicTextField(desc, { desc = it }, textStyle = wsText(14f, 20f, 400, c.text), cursorBrush = SolidColor(c.text), modifier = Modifier.fillMaxWidth())
             }
-            if (desc != (p?.description ?: "")) BasicText("Save description", modifier = Modifier.padding(top = 4.dp).tapNoRipple { save("description" to desc.trim()) }, style = wsText(13f, 18f, 500, Color(0xFF3B82F6)))
+            if (desc != pDesc) BasicText("Save description", modifier = Modifier.padding(top = 4.dp).tapNoRipple { save("description" to desc.trim()) }, style = wsText(13f, 18f, 500, Color(0xFF3B82F6)))
             Label("Who can view")
             Select("view", view, listOf(
                 Triple("Posted", "Show on your profile and home feed") { save("posted" to true, "visibility" to "public") },
                 Triple("Public", "Anyone with the link can view") { save("visibility" to "public", "posted" to false) },
+                Triple("Unlisted", "Hidden from public, shareable via link") { if (services.plan ?: "free" in listOf("free", "basic")) services.showToast("Upgrade to Pro or Max plan to use this visibility setting.") else save("visibility" to "unlisted", "posted" to false) },
+                Triple("Private", "Only you can view") { if (services.plan ?: "free" in listOf("free", "basic")) services.showToast("Upgrade to Pro or Max plan to use this visibility setting.") else save("visibility" to "private", "posted" to false) },
             ))
             Label("Who can comment")
-            Select("comment", if (p?.commentsMode == "closed") "No one" else "Everyone", listOf(
+            Select("comment", if (pComments == "closed") "No one" else "Everyone", listOf(
                 Triple("Everyone", "Anyone can comment on project") { save("comments_mode" to "open") },
                 Triple("No one", "Comments are disabled") { save("comments_mode" to "closed") },
             ))
             Label("Automatic improvements")
             Row(verticalAlignment = Alignment.CenterVertically) {
-                BasicText(if (p?.allowAutomaticImprovements == false) "Not allowed" else "Allowed", modifier = Modifier.weight(1f), style = wsText(14f, 20f, 400, c.text))
-                val on = p?.allowAutomaticImprovements != false
+                BasicText(if (!pImprove) "Not allowed" else "Allowed", modifier = Modifier.weight(1f), style = wsText(14f, 20f, 400, c.text))
+                val on = pImprove
                 Box(Modifier.size(width = 40.dp, height = 24.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (on) Color(0xFF3E63DD) else line).tapNoRipple { save("allow_automatic_improvements" to !on) }.padding(2.dp)) {
                     Box(Modifier.align(if (on) Alignment.CenterEnd else Alignment.CenterStart).size(20.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White))
                 }
@@ -445,7 +462,7 @@ internal fun AssetsPane(chat: BuilderChat, services: AppServices) {
     }
     LaunchedEffect(viewing) { source = null; viewing?.let { v -> source = runCatching { services.api.assetText(v.second) }.getOrElse { "Couldn't load this file." } } }
     val files = entries?.map { it.first }
-    val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
+    val grey = if (c.dark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
     viewing?.let { v ->
         Column(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
             Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -463,13 +480,19 @@ internal fun AssetsPane(chat: BuilderChat, services: AppServices) {
             items(list.size) { i ->
                 val path = list[i]
                 val ext = path.substringAfterLast('.', "").lowercase()
-                val (tile, ink, mark) = when (ext) {
-                    "js", "mjs" -> Triple(Color(0xFFFEF3C7), Color(0xFFA16207), "JS")
-                    "html" -> Triple(Color(0xFFFFEDD5), Color(0xFFC2410C), "</>")
-                    "css" -> Triple(Color(0xFFDBEAFE), Color(0xFF1D4ED8), "#")
-                    "json" -> Triple(Color(0xFFE5E7EB), Color(0xFF4B5563), "{}")
-                    else -> Triple(Color(0xFFE5E7EB), Color(0xFF4B5563), ext.uppercase().take(4))
+                // Tile tints are the site's `ProjectAssetSquare` map: <colour>-100 in light, <colour>-900/20 in dark.
+                val tone = when (ext) {
+                    "js", "jsx", "mjs" -> Tone(0xFFFEF9C3, 0x33713F12, 0xFFA16207, 0xFFFDE047)
+                    "html", "htm", "xml" -> Tone(0xFFFFEDD5, 0x337C2D12, 0xFFC2410C, 0xFFFDBA74)
+                    "css", "less", "ts", "tsx" -> Tone(0xFFDBEAFE, 0x331E3A8A, 0xFF1D4ED8, 0xFF93C5FD)
+                    "scss", "sass" -> Tone(0xFFFCE7F3, 0x33831843, 0xFFBE185D, 0xFFF9A8D4)
+                    "json", "jsonc" -> Tone(0xFFDCFCE7, 0x3314532D, 0xFF15803D, 0xFF86EFAC)
+                    "svg" -> Tone(0xFFF3E8FF, 0x33581C87, 0xFF7E22CE, 0xFFD8B4FE)
+                    "yml", "yaml" -> Tone(0xFFFEE2E2, 0x337F1D1D, 0xFFB91C1C, 0xFFFCA5A5)
+                    else -> Tone(0xFFF3F4F6, 0x33111827, 0xFF4B5563, 0xFF9CA3AF)
                 }
+                val tile = Color(if (c.dark) tone.darkBg else tone.lightBg); val ink = Color(if (c.dark) tone.darkInk else tone.lightInk)
+                val mark = when (ext) { "js", "mjs" -> "JS"; "html" -> "</>"; "css" -> "#"; "json" -> "{}"; else -> ext.uppercase().take(4) }
                 Column(Modifier.tapNoRipple { entries?.firstOrNull { it.first == path }?.let { viewing = it } }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(tile), contentAlignment = Alignment.Center) { BasicText(mark, style = wsText(22f, 28f, 700, ink)) }
                     BasicText(path, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp), style = wsText(12f, 16f, 400, grey))
@@ -493,3 +516,48 @@ private fun EditStats(projectId: String, version: Int, services: AppServices) {
         BasicText("\u2212$del", style = wsText(12f, 16f, 500, if (WsTheme.colors.dark) Color(0xFFF87171) else Color(0xFFDC2626)))
     }
 }
+
+/** The site's builder model picker (`BuilderModelPicker`): credit-billed agents, filtered by `session_ready.models`. */
+private data class AgentOption(val id: String, val label: String, val diamonds: Int)
+private val agentCatalog = listOf(
+    AgentOption("openai/gpt-6-luna", "Websim Agent", 1),
+    AgentOption("anthropic/claude-haiku-5.5", "Websim Pro Agent", 1),
+    AgentOption("openai/gpt-6.1-sol", "Websim Max Agent", 3),
+    AgentOption("x-ai/grok-4.5", "Grok 4.5", 1),
+    AgentOption("google/gemini-3.5-flash", "Gemini 3.5 Flash", 1),
+    AgentOption("google/gemini-3.5-flash-lite", "Gemini 3.5 Flash Lite", 1),
+    AgentOption("google/gemini-3.1-flash-lite", "Gemini 3.1 Flash Lite", 1),
+    AgentOption("anthropic/claude-opus-5.5", "Websim Opus Agent", 4),
+)
+
+@Composable
+private fun AgentPicker(chat: BuilderChat, services: AppServices) {
+    val c = WsTheme.colors
+    val grey = if (c.dark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
+    var open by remember { mutableStateOf(false) }
+    val current = chat.model ?: agentCatalog[0].id
+    val options = remember(chat.availableModels, current) {
+        val base = if (chat.availableModels.isEmpty()) agentCatalog.take(3) else agentCatalog.filter { it.id in chat.availableModels }
+        if (base.any { it.id == current }) base else base + (agentCatalog.firstOrNull { it.id == current } ?: AgentOption(current, current.substringAfter('/'), 1))
+    }
+    val label = options.firstOrNull { it.id == current }?.label ?: "Websim Agent"
+    Box {
+        Row(Modifier.tapNoRipple { if (!chat.busy) open = true }.padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            BasicText(label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 128.dp), style = wsText(12f, 16f, 400, grey))
+            LucideIcon(Lucide.ChevronDown, 12.dp, grey)
+        }
+        if (open) androidx.compose.ui.window.Popup(alignment = Alignment.BottomEnd, offset = androidx.compose.ui.unit.IntOffset(0, -80), onDismissRequest = { open = false }) {
+            Column(Modifier.width(220.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF171717) else Color.White).border(1.dp, if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(4.dp)) {
+                options.forEach { o ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(if (o.id == current) (if (c.dark) Color(0x14FFFFFF) else Color(0xFFF4F4F5)) else Color.Transparent).tapNoRipple { open = false; chat.setModel(o.id) { services.showToast(it) } }.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BasicText(o.label.removePrefix("Websim "), modifier = Modifier.weight(1f), style = wsText(14f, 20f, 400, c.text))
+                        BasicText("${o.diamonds}", style = wsText(12f, 16f, 400, grey))
+                        LucideIcon(WsIcons.Credits, 10.dp, grey)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private class Tone(val lightBg: Long, val darkBg: Long, val lightInk: Long, val darkInk: Long)

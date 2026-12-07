@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 
 /** The pieces the screens share: API access, the image cache and the notification count. */
 class AppServices(val api: WebsimApi, val images: ImageLoader) {
@@ -61,17 +63,58 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
     suspend fun startBuilder(projectId: String? = null, version: Int? = null, remix: Boolean = false) {
         if (builderStarting) return
         builderStarting = true
-        runCatching { api.builderSession(projectId, version, remix) }
-            .onSuccess { builder = it; openProject = null; openProfile = null }
-            .onFailure { showToast(if (remix) "Couldn't remix this project" else "Couldn't start the builder") }
+        kotlinx.coroutines.coroutineScope {
+            if (projectId != null) launch { prefetchRevisions(projectId) }
+            runCatching { api.builderSession(projectId, version, remix) }
+                .onSuccess { builder = it; openProject = null; openProfile = null }
+                .onFailure { showToast(if (remix) "Couldn't remix this project" else "Couldn't start the builder") }
+        }
         builderStarting = false
     }
 
-    /** After sign-in: fetch what the sidebar panels and the credits page will show, and their images, before they are opened. */
-    suspend fun warmUp() {
-        runCatching { api.myProjects(null, "", "all") }.onSuccess { images.prefetchProjects(it.items) }
-        runCatching { api.likes(null) }.onSuccess { images.prefetchProjects(it.items) }
-        runCatching { api.publicHot(false, 0) }.onSuccess { images.prefetchProjects(it.items) }
+    /**
+     * Last answers of the endpoints behind panels and pages (stale-while-revalidate): a screen starts from [peek]
+     * and then refreshes through [fetchCached], so opening it never starts from an empty "Loading…".
+     */
+    private val cache = HashMap<String, Any>()
+    @Suppress("UNCHECKED_CAST") fun <T> peek(key: String): T? = cache[key] as? T
+    suspend fun <T : Any> fetchCached(key: String, load: suspend () -> T): T? = runCatching { load() }.getOrNull()?.also { cache[key] = it }
+    fun drop(key: String) { cache.remove(key) }
+    fun putCache(key: String, value: Any) { cache[key] = value }
+
+    /** Version history of a project, fetched ahead of the editor opening. */
+    suspend fun prefetchRevisions(projectId: String) { fetchCached("revisions:$projectId") { api.revisions(projectId) } }
+
+    /** Permissions, backend presence, analytics and history of a project, fetched as its page opens (they feed the tools menu, Analytics and the editor). */
+    suspend fun prefetchProjectTools(projectId: String, version: Int?, mine: Boolean) = kotlinx.coroutines.coroutineScope {
+        val perms = runCatching { api.permissions(projectId) }.getOrNull()?.also { cache["perms:$projectId"] = it }
+        if (perms?.get("can_edit") ?: mine) {
+            if (version != null) launch { runCatching { api.hasBackend(projectId, version) }.onSuccess { cache["hasBackend:$projectId:$version"] = it } }
+            launch { fetchCached("analytics:$projectId") { api.projectAnalytics(projectId) } }
+            launch { prefetchRevisions(projectId) }
+        }
+    }
+
+    /** After sign-in: fetch, in parallel, everything the sidebar panels and pages will ask for, and their images, before they are opened. */
+    suspend fun warmUp() = kotlinx.coroutines.coroutineScope {
+        val jobs = listOf(
+            async { runCatching { api.myProjects(null, "", "all") }.onSuccess { images.prefetchProjects(it.items) } },
+            async { runCatching { api.likes(null) }.onSuccess { images.prefetchProjects(it.items) } },
+            async { runCatching { api.publicHot(false, 0) }.onSuccess { images.prefetchProjects(it.items) } },
+            async { fetchCached("balances") { api.balances() } },
+            async { fetchCached("rewards") { api.rewards() } },
+            async { fetchCached("notifications") { api.notifications(null) } },
+            async { fetchCached("planData") { api.planData() } },
+            async { fetchCached("identities") { api.identities() } },
+            async { fetchCached("integrations") { api.integrationStatus() } },
+            async { fetchCached("userSettings") { api.userSettings() } },
+            async { fetchCached("connectedApps") { api.connectedApps() } },
+            async { fetchCached("subscriptions") { api.projectSubscriptions() } },
+            async { fetchCached("earnings:all_time") { api.creatorEarnings("all_time") } },
+            async { loadEmoji() },
+            async { loadPlan() },
+        )
+        jobs.forEach { it.await() }
     }
 
     /** The site's logo link ("Go to Home", href "/"): leaves whatever page is open and shows the home feed. */
@@ -108,8 +151,13 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
     /** The signed-in user's id (null when signed out); used to know which reactions are mine. */
     var userId by mutableStateOf<String?>(null)
 
-    fun showToast(message: String) { toast = message }
-    fun dismissToast(message: String) { if (toast == message) toast = null }
+    /** The toast's optional action button (the site's sonner `action: {label, onClick}`) and check icon (`toast.success`). */
+    var toastAction by mutableStateOf<Pair<String, () -> Unit>?>(null)
+        private set
+    var toastSuccess by mutableStateOf(false)
+        private set
+    fun showToast(message: String, success: Boolean = false, action: Pair<String, () -> Unit>? = null) { toastAction = action; toastSuccess = success; toast = message }
+    fun dismissToast(message: String) { if (toast == message) { toast = null; toastAction = null; toastSuccess = false } }
 
     var emoji by mutableStateOf<Map<String, String>>(emptyMap())
         private set
