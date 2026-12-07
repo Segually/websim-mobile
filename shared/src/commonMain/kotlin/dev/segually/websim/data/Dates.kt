@@ -42,3 +42,9 @@ fun timeAgo(at: Instant, now: Instant = Clock.System.now()): String {
     if (i == 0 && n <= 9) return "just now"
     return "$n ${units[i]}${if (n > 1) "s" else ""} ago"
 }
+
+/** `new Date(seconds * 1000).toLocaleDateString()` in en-US: M/D/YYYY. */
+fun usDate(epochSeconds: Long, zone: TimeZone = TimeZone.currentSystemDefault()): String {
+    val d = Instant.fromEpochSeconds(epochSeconds).toLocalDateTime(zone)
+    return "${d.monthNumber}/${d.dayOfMonth}/${d.year}"
+}

@@ -125,7 +125,7 @@ fun DesktopHome(
                 }
                 ProjectCardThumb(
                     heroes[0], services.images,
-                    Modifier.offset(x = (width - HeroWidth) / 2).size(HeroWidth, HeroHeight),
+                    Modifier.offset(x = (width - HeroWidth) / 2).size(HeroWidth, HeroHeight).tapNoRipple { services.openProject = heroes[0] },
                     radius = WsRadius.Carousel,
                     borderColor = c.heroBorder,
                 )
@@ -156,7 +156,7 @@ fun DesktopHome(
             Row(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 row.forEach { p ->
                     Column(Modifier.weight(1f)) {
-                        ProjectCardThumb(p, services.images, Modifier.fillMaxWidth().aspectRatio(16 / 9f))
+                        ProjectCardThumb(p, services.images, Modifier.tapNoRipple { services.openProject = p }.fillMaxWidth().aspectRatio(16 / 9f))
                         RealCaption(p, services.images, compact = false)
                     }
                 }

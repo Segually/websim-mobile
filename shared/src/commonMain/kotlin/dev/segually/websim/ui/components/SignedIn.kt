@@ -139,10 +139,13 @@ fun FilterChip(chip: Chip, selected: Boolean, live: Boolean = false, onClick: ()
     }
 }
 
-private class MenuEntry(val icon: ImageVector?, val label: String, val note: String? = null, val dot: Boolean = false, val logout: Boolean = false)
+private class MenuEntry(val icon: ImageVector?, val label: String, val note: String? = null, val dot: Boolean = false, val logout: Boolean = false, val cancels: String? = null)
 
-private fun entries(mobile: Boolean) = buildList {
-    add(MenuEntry(Lucide.Gem, "Upgrade Plan", "(free)"))
+/** Desktop menu: "Manage Plan" only on max; mobile menu: "Manage Plan" for every paid plan (both from the site's bundle). */
+private fun entries(mobile: Boolean, plan: String?, cancels: String?) = buildList {
+    val name = plan
+    val manage = if (mobile) name != null && !name.equals("free", true) else name.equals("max", true)
+    add(MenuEntry(Lucide.Gem, if (manage) "Manage Plan" else "Upgrade Plan", name?.let { "($it)" }, cancels = if (mobile) cancels else null))
     add(MenuEntry(Lucide.ChartColumn, "Creator Dashboard"))
     add(MenuEntry(Lucide.MessageSquare, "Feedback"))
     if (mobile) add(MenuEntry(null, "Credits", dot = true))
@@ -152,9 +155,9 @@ private fun entries(mobile: Boolean) = buildList {
 
 /** The account popover. Logout and Feedback work; the other entries are placeholders. */
 @Composable
-fun ProfileMenu(username: String, avatar: ImageBitmap?, mobile: Boolean, onLogout: () -> Unit, modifier: Modifier = Modifier, onFeedback: () -> Unit = {}) {
+fun ProfileMenu(username: String, avatar: ImageBitmap?, mobile: Boolean, onLogout: () -> Unit, modifier: Modifier = Modifier, onFeedback: () -> Unit = {}, plan: String? = null, planCancels: String? = null) {
     val s = WsTheme.signedIn
-    val items = entries(mobile)
+    val items = entries(mobile, plan, planCancels)
     if (mobile) {
         val shape = RoundedCornerShape(WsRadius.Default)
         Column(
@@ -179,9 +182,12 @@ fun ProfileMenu(username: String, avatar: ImageBitmap?, mobile: Boolean, onLogou
                             if (e.icon != null) LucideIcon(e.icon, 22.dp, s.menuIcon) else LucideIcon(WsIcons.Credits, 22.dp, s.menuIcon)
                             if (e.dot) CountBadge(null, 6.dp, Modifier.offset(x = 20.dp, y = (-4).dp))
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            BasicText(e.label, style = wsText(14f, 20f, 400, s.menuText))
-                            if (e.note != null) BasicText(e.note, modifier = Modifier.padding(start = 4.dp), style = wsText(12f, 16f, 400, s.menuSub))
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                BasicText(e.label, style = wsText(14f, 20f, 400, s.menuText))
+                                if (e.note != null) BasicText(e.note, modifier = Modifier.padding(start = 4.dp), style = wsText(12f, 16f, 400, s.menuSub))
+                            }
+                            if (e.cancels != null) BasicText("Cancels ${e.cancels}", style = wsText(12f, 16f, 400, Color(0xFFD97706)))
                         }
                     }
                 }

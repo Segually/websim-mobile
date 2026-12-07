@@ -19,7 +19,10 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.unit.Dp
 
 /** Lucide icons are drawn with a 2px stroke; the site's bottom nav uses 1.5, so re-stroke a vector. */
-fun ImageVector.withStrokeWidth(width: Float): ImageVector {
+fun ImageVector.withStrokeWidth(width: Float): ImageVector = restyled(width, false)
+
+/** [withStrokeWidth] plus `fill="currentColor"` on every path (the site's liked heart). */
+fun ImageVector.restyled(width: Float, fill: Boolean): ImageVector {
     val b = ImageVector.Builder(
         name = name,
         defaultWidth = defaultWidth,
@@ -36,7 +39,7 @@ fun ImageVector.withStrokeWidth(width: Float): ImageVector {
                 pathData = node.pathData,
                 pathFillType = node.pathFillType,
                 name = node.name,
-                fill = node.fill,
+                fill = if (fill) SolidColor(Color.Black) else node.fill,
                 fillAlpha = node.fillAlpha,
                 stroke = node.stroke,
                 strokeAlpha = node.strokeAlpha,
@@ -68,8 +71,8 @@ fun ImageVector.withStrokeWidth(width: Float): ImageVector {
 
 /** Draws a Lucide (or any monochrome) vector tinted [color] at [size]. */
 @Composable
-fun LucideIcon(icon: ImageVector, size: Dp, color: Color, strokeWidth: Float? = null, modifier: Modifier = Modifier) {
-    val v = if (strokeWidth != null) remember(icon, strokeWidth) { icon.withStrokeWidth(strokeWidth) } else icon
+fun LucideIcon(icon: ImageVector, size: Dp, color: Color, strokeWidth: Float? = null, modifier: Modifier = Modifier, filled: Boolean = false) {
+    val v = if (strokeWidth != null || filled) remember(icon, strokeWidth, filled) { icon.restyled(strokeWidth ?: 2f, filled) } else icon
     Image(
         painter = rememberVectorPainter(v),
         contentDescription = null,

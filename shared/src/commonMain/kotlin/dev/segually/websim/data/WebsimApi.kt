@@ -8,6 +8,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+const val FEED_PROJECT_ID = "kh9_z79286jjr053ev06"
+
 class ApiException(val status: Int, message: String) : Exception(message)
 
 /** A page of project cards plus how to ask for the next one. */
@@ -91,7 +93,75 @@ class WebsimApi(private val auth: AuthManager) {
         }
     }
 
-    suspend fun notifications(): NotificationPage = get<NotificationsResponse>("/user/notifications").notifications
+    /** `GET /projects/:id/comments?first=20&sort_by=best&only_video=false[&after=cursor]` — exactly what the site requests. */
+    suspend fun comments(projectId: String, after: String? = null): CommentsChunk {
+        val q = buildMap { put("first", "20"); put("sort_by", "best"); put("only_video", "false"); if (after != null) put("after", after) }
+        val res = get<CommentsResponse>("/projects/$projectId/comments", q).comments
+        return CommentsChunk(res.data.map { it.comment }.filter { !it.deleted }, res.meta.endCursor.takeIf { res.meta.hasNextPage })
+    }
+
+    /** `GET /recommended-projects?project_id=&owner=` — what the site's "Next up" panel lists. */
+    suspend fun recommended(projectId: String, ownerId: String?): List<ProjectEntry> =
+        get<RecommendedResponse>("/recommended-projects", buildMap { put("project_id", projectId); if (ownerId != null) put("owner", ownerId) }).projects.filter { it.project != null }
+
+    /** `GET /projects/:id` — one project (the /v2 path is not under /api/v1: it answers 403 there). */
+    suspend fun project(id: String): ProjectEntry = get("/projects/$id")
+
+    /** `GET /users/:user` → `{user}` (avatar for a notification's `usernames[0]`). */
+    suspend fun user(username: String): ApiUser = get<UserResponse>("/users/${username.encodeURLPathPart()}").user
+
+    /** A Feed-tab post: the site posts a comment with `source: "comments"` on its fixed feed project. */
+    suspend fun postFeed(text: String): ApiComment = postComment(FEED_PROJECT_ID, text, source = "comments")
+
+    /** `POST /projects/:id/comments` `{content, source:"project", parent_comment_id?, reply_to_id?}` → 201 `{comment}` (verified live). */
+    suspend fun postComment(projectId: String, text: String, parentId: String? = null, replyToId: String? = null, source: String = "project"): ApiComment {
+        val body = buildJsonObject {
+            put("content", text)
+            put("source", source)
+            if (parentId != null) put("parent_comment_id", parentId)
+            if (replyToId != null) put("reply_to_id", replyToId)
+        }.toString()
+        val r = auth.api(HttpMethod.Post, "/projects/$projectId/comments", body = body)
+        if (!r.ok) throw ApiException(r.status, "Couldn't post comment (${r.status})")
+        return json.decodeFromString<PostEntry>(r.body).comment
+    }
+
+    /** `POST` / `DELETE /projects/:id/comments/:cid/reactions` `{emoji}` (verified live with "heart"). */
+    suspend fun react(projectId: String, commentId: String, emoji: String, add: Boolean) {
+        val r = auth.api(if (add) HttpMethod.Post else HttpMethod.Delete, "/projects/$projectId/comments/$commentId/reactions", body = buildJsonObject { put("emoji", emoji) }.toString())
+        if (!r.ok) throw ApiException(r.status, "Couldn't react (${r.status})")
+    }
+
+    /** `GET /projects/:id/comments/:cid/replies?last=20` — the site reverses the page, so oldest first. */
+    suspend fun replies(projectId: String, commentId: String): List<ApiComment> =
+        get<CommentsResponse>("/projects/$projectId/comments/$commentId/replies", mapOf("last" to "20")).comments.data.map { it.comment }.filter { !it.deleted }.reversed()
+
+    /** `GET /project/:id/like` → `{like: null | {...}}`. */
+    suspend fun isLiked(projectId: String): Boolean = get<LikeResponse>("/project/$projectId/like").like != null
+
+    /** `POST` (body `{site_id, project_version, isMobile}`) / `DELETE /project/:id/like`. */
+    suspend fun setLiked(projectId: String, liked: Boolean, siteId: String?, version: Int?, mobile: Boolean) {
+        // The site's POST body (verified live: without it the API answers 500).
+        val body = if (liked) buildJsonObject {
+            put("site_id", siteId ?: "")
+            put("project_version", version ?: 0)
+            put("isMobile", mobile)
+        }.toString() else null
+        val r = auth.api(if (liked) HttpMethod.Post else HttpMethod.Delete, "/project/$projectId/like", body = body)
+        if (!r.ok) throw ApiException(r.status, "Couldn't update like (${r.status})")
+    }
+
+    /** `PUT /user/notifications` `{read: true}` — the site fires it when the notifications panel mounts with unread items. */
+    suspend fun markAllRead() {
+        val r = auth.api(HttpMethod.Put, "/user/notifications", body = """{"read":true}""")
+        if (!r.ok) throw ApiException(r.status, "Couldn't mark notifications read (${r.status})")
+    }
+
+    /** `GET /user/subscription` — the plan behind the profile menu's "Upgrade/Manage Plan (name)". */
+    suspend fun subscription(): ApiSubscription? = get<SubscriptionResponse>("/user/subscription").subscription
+
+    suspend fun notifications(after: String? = null): NotificationPage =
+        get<NotificationsResponse>("/user/notifications", if (after != null) mapOf("after" to after) else emptyMap()).notifications
 
     /** `POST /feedback` with the body the site's dialog sends. */
     suspend fun sendFeedback(category: FeedbackCategory, text: String, pageUrl: String) {

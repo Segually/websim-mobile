@@ -110,14 +110,15 @@ fun SignedInDesktop(
     val postScope = androidx.compose.runtime.rememberCoroutineScope()
     val posts = remember(services) { FeedPostsState(services, postScope) }
     androidx.compose.runtime.LaunchedEffect(tab) { if (tab == 1) posts.loadMore() }
-    androidx.compose.runtime.LaunchedEffect(services) { services.refreshUnread() }
+    androidx.compose.runtime.LaunchedEffect(services) { services.refreshUnread(); services.loadPlan() }
     val listState = rememberLazyListState()
     LoadMoreOnEnd(listState, home.feed)
     LoadMorePostsOnEnd(listState, posts, enabled = tab == 1)
     val railWidth = 60.dp
     var feedbackOpen by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf<PanelKind?>(null) }
-    fun toggle(k: PanelKind) { panel = if (panel == k) null else k }
+    var lastPanel by remember { mutableStateOf(PanelKind.Projects) }
+    fun toggle(k: PanelKind) { panel = if (panel == k) null else k; lastPanel = k }
     val mainWidth = width - railWidth - endInset - if (panel != null) 400.dp else 0.dp
     // grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)), gap 16, inside a 1264px-max box
     val contentWidth = minOf(1264.dp, mainWidth - 32.dp)
@@ -171,7 +172,7 @@ fun SignedInDesktop(
                         Row(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             row.forEach { e ->
                                 Column(Modifier.weight(1f)) {
-                                    ProjectCardThumb(e, services.images, Modifier.fillMaxWidth().aspectRatio(16 / 9f))
+                                    ProjectCardThumb(e, services.images, Modifier.tapNoRipple { services.openProject = e }.fillMaxWidth().aspectRatio(16 / 9f))
                                     RealCaption(e, services.images, compact = false)
                                 }
                             }
@@ -209,7 +210,7 @@ fun SignedInDesktop(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     RailButton(Lucide.Bell, badge = { CountBadge(null, 8.dp, Modifier.align(Alignment.TopEnd)) }, content = { LucideIcon(WsIcons.Credits, 20.dp, s.railIcon) })
                     RailButton(Lucide.MessageSquare, onClick = { feedbackOpen = true })
-                    RailButton(Lucide.PanelRightOpen)
+                    RailButton(Lucide.PanelRightOpen, onClick = { panel = if (panel != null) null else lastPanel }, active = panel != null)
                     Box(Modifier.size(48.dp).tapNoRipple { menuOpen = !menuOpen }.padding(8.dp)) { ProfileAvatar(account.avatar, 32.dp) }
                 }
             }
@@ -222,6 +223,7 @@ fun SignedInDesktop(
                 account.username, account.avatar, mobile = false,
                 onLogout = { menuOpen = false; account.onLogout() },
                 onFeedback = { menuOpen = false; feedbackOpen = true },
+                plan = services.plan, planCancels = services.planCancels,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = railWidth + endInset + 1.5.dp, bottom = 10.dp + bottomInset),
             )
         }
@@ -263,7 +265,7 @@ fun SignedInMobile(
     val postScope = androidx.compose.runtime.rememberCoroutineScope()
     val posts = remember(services) { FeedPostsState(services, postScope) }
     androidx.compose.runtime.LaunchedEffect(tab) { if (tab == 1) posts.loadMore() }
-    androidx.compose.runtime.LaunchedEffect(services) { services.refreshUnread() }
+    androidx.compose.runtime.LaunchedEffect(services) { services.refreshUnread(); services.loadPlan() }
     val listState = rememberLazyListState()
     LoadMoreOnEnd(listState, home.feed)
     LoadMorePostsOnEnd(listState, posts, enabled = tab == 1)
@@ -305,7 +307,7 @@ fun SignedInMobile(
                     Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         row.forEach { e ->
                             Column(Modifier.weight(1f)) {
-                                ProjectCardThumb(e, services.images, Modifier.fillMaxWidth().aspectRatio(4 / 3f))
+                                ProjectCardThumb(e, services.images, Modifier.tapNoRipple { services.openProject = e }.fillMaxWidth().aspectRatio(4 / 3f))
                                 RealCaption(e, services.images, compact = true)
                             }
                         }
@@ -335,6 +337,7 @@ fun SignedInMobile(
                 account.username, account.avatar, mobile = true,
                 onLogout = { menuOpen = false; account.onLogout() },
                 onFeedback = { menuOpen = false; feedbackOpen = true },
+                plan = services.plan, planCancels = services.planCancels,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(end = 13.dp, bottom = 68.dp + bottomInset),
             )
         }

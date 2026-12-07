@@ -2,6 +2,7 @@ package dev.segually.websim
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -55,6 +56,7 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
 
     val signedIn = state as? AuthState.SignedIn
     val services = remember(auth) { AppServices(WebsimApi(auth), ImageLoader(auth)) }
+    LaunchedEffect(signedIn?.user?.id) { services.userId = signedIn?.user?.id }
     LaunchedEffect(signedIn != null) { if (signedIn != null) showLogin = false }
 
     val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
@@ -105,6 +107,12 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
                 loggedIn = false,
                 services = services,
             )
+        }
+
+        services.openProject?.let { open ->
+            Box(Modifier.fillMaxSize()) {
+                dev.segually.websim.ui.screens.ProjectPage(open, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.openProject = null }
+            }
         }
 
         val signedOut = state as? AuthState.SignedOut

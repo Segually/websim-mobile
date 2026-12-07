@@ -13,6 +13,46 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
     var toast by mutableStateOf<String?>(null)
         private set
 
+    val projectCache = androidx.compose.runtime.mutableStateMapOf<String, ProjectEntry?>()
+    val userCache = androidx.compose.runtime.mutableStateMapOf<String, ApiUser?>()
+    private val asked = mutableSetOf<String>()
+
+    suspend fun ensureProject(id: String) {
+        if (!asked.add("p$id")) return
+        projectCache[id] = runCatching { api.project(id) }.getOrNull()
+    }
+
+    suspend fun ensureUser(name: String) {
+        if (!asked.add("u$name")) return
+        userCache[name] = runCatching { api.user(name) }.getOrNull()
+    }
+
+    /** Plan name as the site shows it (`product_code`, "free" without a subscription) and when it cancels, if it does. */
+    var plan by mutableStateOf<String?>(null)
+        private set
+    var planCancels by mutableStateOf<String?>(null)
+        private set
+
+    suspend fun loadPlan() {
+        runCatching { api.subscription() }.onSuccess { sub ->
+            plan = sub?.productCode ?: "free"
+            planCancels = if (sub?.cancelAtPeriodEnd == true) sub.currentPeriodEnd?.let { dev.segually.websim.data.usDate(it) } else null
+        }
+    }
+
+    /** Opens a project by id (notifications, links); toasts when it can't be loaded. */
+    suspend fun openProjectById(id: String) {
+        ensureProject(id)
+        val e = projectCache[id]
+        if (e?.project != null) openProject = e else showToast("This project is unavailable")
+    }
+
+    /** The project page currently open over the home screens, if any. */
+    var openProject by mutableStateOf<ProjectEntry?>(null)
+
+    /** The signed-in user's id (null when signed out); used to know which reactions are mine. */
+    var userId by mutableStateOf<String?>(null)
+
     fun showToast(message: String) { toast = message }
     fun dismissToast(message: String) { if (toast == message) toast = null }
 

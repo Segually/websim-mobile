@@ -58,6 +58,7 @@ import dev.segually.websim.data.AppServices
 import dev.segually.websim.data.PagedFeed
 import dev.segually.websim.data.ProjectEntry
 import dev.segually.websim.data.Segment
+import dev.segually.websim.data.ApiComment
 import dev.segually.websim.data.compactCount
 import dev.segually.websim.data.dayGroup
 import dev.segually.websim.data.parseInstant
@@ -88,18 +89,85 @@ fun PanelFrame(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     }
 }
 
-private fun List<Segment>.toAnnotated(textColor60: Color, bodyColor: Color, link: Color): AnnotatedString = buildAnnotatedString {
+/** Colours the site's notification renderer uses (`gr` in its bundle): text 60%, user/project names bold underlined ink. */
+private class NoteInk(val dim: Color, val ink: Color, val link: Color)
+
+private fun List<Segment>.toAnnotated(ink: NoteInk, services: AppServices): AnnotatedString = buildAnnotatedString {
     fun add(seg: Segment) {
         when (seg.type) {
-            "link" -> withStyle(SpanStyle(color = link, textDecoration = TextDecoration.Underline, fontSize = 14.sp)) { seg.children.forEach { add(it) } }
-            else -> {
-                val t = seg.text ?: return
-                if (seg.bold) withStyle(SpanStyle(color = textColor60, fontSize = 16.sp)) { append(t) }
-                else withStyle(SpanStyle(color = bodyColor, fontSize = 14.sp)) { append(t) }
+            "link" -> withStyle(SpanStyle(color = ink.link, textDecoration = TextDecoration.Underline, fontSize = 14.sp)) { seg.children.forEach { add(it) } }
+            "user" -> seg.username?.let { withStyle(SpanStyle(color = ink.ink, fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline, fontSize = 16.sp)) { append(it) } }
+            "site" -> withStyle(SpanStyle(color = ink.ink, fontSize = 14.sp)) { append(seg.title ?: seg.id ?: "") }
+            "project" -> {
+                val id = seg.id ?: return
+                val e = services.projectCache[id]
+                if (e?.project != null) withStyle(SpanStyle(color = ink.ink, fontWeight = FontWeight.Bold, textDecoration = TextDecoration.Underline, fontSize = 16.sp)) { append(e.project.title?.takeIf { it.isNotBlank() } ?: "Untitled") }
+                else if (services.projectCache.containsKey(id)) withStyle(SpanStyle(color = ink.ink.copy(alpha = 0.4f), fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, fontSize = 16.sp)) { append("Unavailable project") }
             }
+            "break" -> append("\n")
+            "paragraph", "list_item", "document", "list" -> { seg.children.forEach { add(it) } }
+            "text" -> {
+                val t = seg.text ?: return
+                if (seg.bold) withStyle(SpanStyle(color = ink.dim, fontSize = 16.sp)) { append(t) }
+                else withStyle(SpanStyle(color = ink.ink, fontSize = 14.sp)) { append(t) }
+            }
+            else -> {}
         }
     }
     forEach { add(it) }
+}
+
+private fun Segment.needsProject(): String? = if (type == "project" || type == "project_block") id else null
+
+@Composable
+private fun NotificationRow(n: ApiNotification, services: AppServices, mobile: Boolean, ink: NoteInk, divider: Color) {
+    val c = WsTheme.colors
+    val ids = (n.title + n.body).mapNotNull { it.needsProject() } + listOfNotNull(n.projectId)
+    val first = n.usernames?.firstOrNull()
+    LaunchedEffect(n.id) { ids.forEach { services.ensureProject(it) }; if (n.projectId == null && first != null) services.ensureUser(first) }
+    val size = if (mobile) 40.dp else 32.dp
+    // Like the site: a project notification opens its project; a comment/reply one opens the project of its comment block.
+    val target = n.projectId ?: n.body.firstOrNull { it.type == "project_comment_block" && it.projectId != null }?.projectId
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    Column(Modifier.fillMaxWidth().then(if (target != null) Modifier.tapNoRipple { scope.launch { services.openProjectById(target) } } else Modifier)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = if (mobile) 8.dp else 16.dp, vertical = if (mobile) 20.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (n.projectId != null) {
+                    val e = services.projectCache[n.projectId]
+                    val img = rememberImage(services.images, e?.thumbnailSource?.let { services.images.thumbnailUrl(it) })
+                    Box(Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF262626) else Color(0xFFF3F4F6))) {
+                        if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                    }
+                } else if (first != null) {
+                    UserAvatarImage(services.images, services.userCache[first]?.avatarUrl, size)
+                }
+                BasicText(n.title.toAnnotated(ink, services), modifier = Modifier.weight(1f), style = wsText(16f, 24f, 400, ink.dim))
+                if (!n.read) Box(Modifier.padding(start = 8.dp).size(if (mobile) 16.dp else 12.dp).clip(CircleShape).background(Color(0xFFEF4444)))
+            }
+            if (n.body.isNotEmpty()) {
+                val text = n.body.filter { it.type != "project_block" && it.type != "site_block" && it.type != "project_comment_block" }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (text.isNotEmpty()) BasicText(text.toAnnotated(ink, services), style = wsText(if (mobile) 15f else 14f, 21f, 400, ink.ink))
+                    n.body.forEach { seg ->
+                        when (seg.type) {
+                            "project_block" -> seg.id?.let { id -> services.projectCache[id]?.let { e ->
+                                val img = rememberImage(services.images, e.thumbnailSource?.let { services.images.thumbnailUrl(it) })
+                                Row(Modifier.fillMaxWidth().tapNoRipple { services.openProject = e }, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
+                                    Box(Modifier.size(96.dp).background(if (c.dark) Color(0xFF262626) else Color(0xFFF3F4F6))) {
+                                        if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                                    }
+                                    BasicText(e.project?.title?.takeIf { it.isNotBlank() } ?: "Untitled", modifier = Modifier.padding(top = 8.dp), style = wsText(14f, 21f, 400, ink.dim).copy(textDecoration = TextDecoration.Underline))
+                                }
+                            } }
+                            "project_comment_block" -> seg.content?.let { PostBody(ApiComment(id = seg.id ?: "", content = it), services) }
+                            else -> {}
+                        }
+                    }
+                }
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(divider))
+    }
 }
 
 @Composable
@@ -107,11 +175,22 @@ fun NotificationsPanel(services: AppServices, onClose: () -> Unit, mobile: Boole
     val c = WsTheme.colors
     var items by remember { mutableStateOf<List<ApiNotification>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        runCatching { services.api.notifications() }
-            .onSuccess { page -> items = page.data.map { it.notification }.filter { !it.archived } }
-            .onFailure { error = it.message }
+    var cursor by remember { mutableStateOf<String?>(null) }
+    var loadingMore by remember { mutableStateOf(false) }
+    suspend fun loadMore() {
+        if (loadingMore) return
+        loadingMore = true
+        runCatching { services.api.notifications(cursor) }
+            .onSuccess { page ->
+                val fresh = page.data.map { it.notification }.filter { !it.archived }
+                items = items.orEmpty() + fresh.filter { n -> items.orEmpty().none { it.id == n.id } }
+                cursor = page.meta.endCursor.takeIf { page.meta.hasNextPage }
+                if (page.meta.unreadCount > 0 && items.orEmpty().size == fresh.size) runCatching { services.api.markAllRead() }.onSuccess { services.refreshUnread() }
+            }
+            .onFailure { error = it.message; if (items == null) items = emptyList() }
+        loadingMore = false
     }
+    LaunchedEffect(Unit) { loadMore() }
     val t60 = if (c.dark) Color.White.copy(alpha = 0.6f) else Color.Black.copy(alpha = 0.6f)
     val t65 = if (c.dark) Color.White.copy(alpha = 0.65f) else Color.Black.copy(alpha = 0.65f)
     val body = if (c.dark) Color.White else Color(0xFF0D0D0D)
@@ -125,7 +204,14 @@ fun NotificationsPanel(services: AppServices, onClose: () -> Unit, mobile: Boole
             }
         }
         val groups = items.orEmpty().groupBy { parseInstant(it.createdAt)?.let { d -> dayGroup(d) } ?: "" }
-        LazyColumn(Modifier.fillMaxSize()) {
+        val nState = androidx.compose.foundation.lazy.rememberLazyListState()
+        LaunchedEffect(nState, cursor) {
+            androidx.compose.runtime.snapshotFlow {
+                val info = nState.layoutInfo
+                (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 3
+            }.collect { near -> if (near && cursor != null) loadMore() }
+        }
+        LazyColumn(Modifier.fillMaxSize(), state = nState) {
             groups.forEach { (day, list) ->
                 item(key = "h$day") {
                     Column(Modifier.fillMaxWidth().background(c.page)) {
@@ -134,15 +220,7 @@ fun NotificationsPanel(services: AppServices, onClose: () -> Unit, mobile: Boole
                     }
                 }
                 list.forEach { n ->
-                    item(key = n.id) {
-                        Column(Modifier.fillMaxWidth()) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                BasicText(n.title.toAnnotated(t60, body, link), style = wsText(16f, 24f, 400, t60))
-                                BasicText(n.body.toAnnotated(t60, body, link), style = wsText(14f, 21f, 400, body))
-                            }
-                            Box(Modifier.fillMaxWidth().height(1.dp).background(sep))
-                        }
-                    }
+                    item(key = n.id) { NotificationRow(n, services, mobile, NoteInk(t60, body, link), sep) }
                 }
             }
         }
@@ -174,7 +252,7 @@ private fun ProjectRowCard(e: ProjectEntry, services: AppServices, gear: Boolean
     val divider = if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB)
     val sub = if (c.dark) Color(0xFF9CA3AF) else Color(0xFF4B5563)
     val img = rememberImage(services.images, e.thumbnailSource?.let { services.images.thumbnailUrl(it) })
-    Row(Modifier.fillMaxWidth().clip(shape).background(bg).border(1.dp, border, shape).height(98.dp).padding(1.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+    Row(Modifier.fillMaxWidth().clip(shape).background(bg).border(1.dp, border, shape).height(98.dp).tapNoRipple { services.openProject = e }.padding(1.dp), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
         Box(Modifier.width(128.dp).fillMaxHeight()) {
             if (img != null) Image(img, null, Modifier.fillMaxSize().clip(RoundedCornerShape(2.8.dp)), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
             Box(Modifier.align(Alignment.CenterEnd).width(1.dp).fillMaxHeight().background(divider))

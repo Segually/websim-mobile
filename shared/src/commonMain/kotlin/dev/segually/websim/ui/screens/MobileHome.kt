@@ -86,7 +86,7 @@ fun MobileHome(
                 ) {
                     items(heroes, key = { it.project!!.id }) { p ->
                         Column(Modifier.width(cardWidth)) {
-                            ProjectCardThumb(p, services.images, Modifier.fillMaxWidth().aspectRatio(16 / 9f))
+                            ProjectCardThumb(p, services.images, Modifier.tapNoRipple { services.openProject = p }.fillMaxWidth().aspectRatio(16 / 9f))
                             RealCaption(p, services.images, compact = false)
                         }
                     }
@@ -99,7 +99,7 @@ fun MobileHome(
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { p ->
                         Column(Modifier.weight(1f)) {
-                            ProjectCardThumb(p, services.images, Modifier.fillMaxWidth().aspectRatio(4 / 3f))
+                            ProjectCardThumb(p, services.images, Modifier.tapNoRipple { services.openProject = p }.fillMaxWidth().aspectRatio(4 / 3f))
                             RealCaption(p, services.images, compact = true)
                         }
                     }

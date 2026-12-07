@@ -76,6 +76,11 @@ data class Segment(
     val text: String? = null,
     val bold: Boolean = false,
     val url: String? = null,
+    val username: String? = null,
+    val id: String? = null,
+    val title: String? = null,
+    @SerialName("project_id") val projectId: String? = null,
+    val content: kotlinx.serialization.json.JsonElement? = null,
     val children: List<Segment> = emptyList(),
 )
 
@@ -85,6 +90,8 @@ data class ApiNotification(
     @SerialName("created_at") val createdAt: String? = null,
     val read: Boolean = false,
     val archived: Boolean = false,
+    @SerialName("project_id") val projectId: String? = null,
+    val usernames: List<String>? = null,
     val title: List<Segment> = emptyList(),
     val body: List<Segment> = emptyList(),
 )
@@ -135,6 +142,7 @@ data class ApiComment(
     @SerialName("reply_count") val replyCount: Int = 0,
     @SerialName("post_presentation") val presentation: ApiPresentation? = null,
     val deleted: Boolean = false,
+    val source: String? = null,
 )
 
 @Serializable data class PostEntry(val comment: ApiComment)
@@ -149,3 +157,21 @@ class PostsPage(val posts: List<ApiComment>, val projects: Map<String, ProjectEn
 /** `GET /feed/merged` (signed-out hero carousel): `{type: "project", data: <entry>}` items. */
 @Serializable data class MergedItem(val type: String = "", val data: ProjectEntry? = null)
 @Serializable data class MergedResponse(val data: List<MergedItem> = emptyList())
+
+/** `GET /projects/:id/comments` → `{comments: {data: [{comment}]}}`. */
+@Serializable data class CommentsPage(val data: List<PostEntry> = emptyList(), val meta: NotificationMeta = NotificationMeta())
+class CommentsChunk(val items: List<ApiComment>, val next: String?)
+@Serializable data class UserResponse(val user: ApiUser = ApiUser())
+@Serializable data class CommentsResponse(val comments: CommentsPage = CommentsPage())
+@Serializable data class LikeResponse(val like: ApiLike? = null)
+
+/** `GET /recommended-projects` → `{projects: [{project, ...}]}` (the "Next up" list). */
+@Serializable data class RecommendedResponse(val projects: List<ProjectEntry> = emptyList())
+
+/** `GET /user/subscription` → `{subscription: null | {product_code, cancel_at_period_end, current_period_end}}`. */
+@Serializable data class ApiSubscription(
+    @SerialName("product_code") val productCode: String? = null,
+    @SerialName("cancel_at_period_end") val cancelAtPeriodEnd: Boolean = false,
+    @SerialName("current_period_end") val currentPeriodEnd: Long? = null,
+)
+@Serializable data class SubscriptionResponse(val subscription: ApiSubscription? = null)

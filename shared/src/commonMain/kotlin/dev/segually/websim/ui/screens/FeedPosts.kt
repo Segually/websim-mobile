@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,6 +96,8 @@ class FeedPostsState(private val services: AppServices, private val scope: Corou
 
     fun retry() { hasMore = true; loadMore() }
 
+    fun prepend(c: ApiComment) { posts = listOf(c) + posts }
+
     fun loadMore() {
         if (loading || !hasMore) return
         loading = true; error = null
@@ -121,7 +124,7 @@ private val FollowingChip = Chip("Following", Lucide.Users)
 /** Rows of the Feed tab for a LazyColumn: sort selector, composer card, post cards and the footer. */
 fun LazyListScope.feedPostItems(state: FeedPostsState, services: AppServices, mobile: Boolean, account: AccountUi, sidePad: Dp) {
     item("feed-tabs") { Box(Modifier.padding(horizontal = sidePad)) { FeedSortBar(state, mobile) } }
-    item("feed-composer") { Box(Modifier.padding(horizontal = sidePad)) { Composer(account, mobile) } }
+    item("feed-composer") { Box(Modifier.padding(horizontal = sidePad)) { Composer(account, mobile, state, services) } }
     items(state.posts, key = { it.id }) { post ->
         Box(Modifier.padding(horizontal = sidePad)) { PostCard(post, state.projects[post.projectId], services, mobile) }
     }
@@ -173,49 +176,67 @@ private fun FeedSortBar(state: FeedPostsState, mobile: Boolean) {
 }
 
 @Composable
-private fun Composer(account: AccountUi, mobile: Boolean) {
+private fun Composer(account: AccountUi, mobile: Boolean, state: FeedPostsState, services: AppServices) {
     val c = WsTheme.colors
     val shape = RoundedCornerShape(12.dp)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(shape).background(c.page).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), shape)
-            .padding(12.dp).padding(start = if (mobile) 4.dp else 4.dp),
+        Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(shape).background(c.page).background(if (c.dark) Color(0xFF262626).copy(alpha = 0.4f) else c.page).border(1.dp, if (c.dark) Color(0xFF404040).copy(alpha = 0.7f) else Color(0xFFE5E7EB), shape)
+            .padding(12.dp).padding(start = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         dev.segually.websim.ui.components.ProfileAvatar(account.avatar, 40.dp)
-        Box(Modifier.height(44.dp).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-            BasicText("What's happening?", style = wsText(20f, 28f, 400, c.muted))
+        Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+            // POST /projects/kh9_z79286jjr053ev06/comments {source: "comments"} — what the site's "What's happening?" box sends.
+            CommentComposer("What's happening?", Color.Transparent, busy, submit = { text ->
+                busy = true
+                val ok = runCatching { services.api.postFeed(text.trim()) }.onSuccess { state.prepend(it); services.showToast("Post created!") }.onFailure { services.showToast("Failed to create post. Please try again.") }.isSuccess
+                busy = false
+                ok
+            }, label = "Post", bare = true, textSize = 20f)
         }
     }
 }
 
 @Composable
-private fun PostCard(post: ApiComment, project: ProjectEntry?, services: AppServices, mobile: Boolean) {
+private fun PostCard(first: ApiComment, includedProject: ProjectEntry?, services: AppServices, mobile: Boolean) {
     val c = WsTheme.colors
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val thread = remember(first.id) { CommentThread(services, first.projectId ?: "", first.source ?: "comments").also { it.items = listOf(first) } }
+    val post = thread.items?.firstOrNull() ?: first
+    // Posts on a project: the embed comes with the response when present, otherwise it's fetched like the site's `fte` does.
+    val pid = post.projectId?.takeIf { it != dev.segually.websim.data.FEED_PROJECT_ID }
+    androidx.compose.runtime.LaunchedEffect(pid) { if (pid != null && includedProject == null) services.ensureProject(pid) }
+    val project = includedProject ?: pid?.let { services.projectCache[it] }
+    var replying by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
     val sidePad = if (mobile) 13.dp else 25.dp
     val muted = Color(0xFF6B7280)
-    Box(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(shape).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), shape).background(c.page)) {
+    Box(Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(shape).background(c.page).background(if (c.dark) Color(0xFF262626).copy(alpha = 0.4f) else c.page).border(1.dp, if (c.dark) Color(0xFF404040).copy(alpha = 0.7f) else Color(0xFFE5E7EB), shape)) {
         Box(Modifier.padding(start = sidePad, end = sidePad, top = 16.dp, bottom = 16.dp)) {
             UserAvatarImage(services.images, post.author?.avatarUrl, 32.dp, Modifier.align(Alignment.TopStart))
             Column(Modifier.fillMaxWidth().padding(start = 40.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 // header
                 Row(Modifier.fillMaxWidth().height(24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    BasicText("@${post.author?.username ?: "unknown"}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(13f, 19.5f, 600, if (c.dark) Color(0xFFD4D4D4) else Color(0xFF404040)))
-                    BasicText("commented on", maxLines = 1, style = wsText(12f, 16f, 400, muted))
-                    parseInstant(post.createdAt)?.let { BasicText(timeAgo(it), maxLines = 1, style = wsText(11f, 16.5f, 400, Color(0xFF9CA3AF))) }
+                    BasicText("@${post.author?.username ?: "unknown"}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(13f, 19.5f, 600, if (c.dark) Color(0xFFA3A3A3) else Color(0xFF404040)))
+                    if (project != null) BasicText("commented on", maxLines = 1, style = wsText(12f, 16f, 400, if (c.dark) Color(0xFF9CA3AF) else muted))
+                    parseInstant(post.createdAt)?.let { BasicText(timeAgo(it), maxLines = 1, style = wsText(11f, 16.5f, 400, if (c.dark) Color(0xFF737373) else Color(0xFF9CA3AF))) }
                     Spacer(Modifier.weight(1f))
                     Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { LucideIcon(Lucide.Ellipsis, 16.dp, c.text) }
                 }
-                if (project != null) ProjectEmbed(project, services, Modifier.padding(top = 6.dp, bottom = 8.dp))
+                if (project != null) ProjectEmbed(project, services, Modifier.padding(top = 6.dp, bottom = 8.dp).tapNoRipple { services.openProject = project })
                 PostBody(post, services)
-                Reactions(post, services)
+                Reactions(post, services) { e -> scope.launch { thread.toggle(post, e) } }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.height(24.dp).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { BasicText("Reply", style = wsText(12f, 16f, 500, Color(0xFF000714).copy(alpha = 0.624f))) }
-                    if (post.replyCount > 0) Row(Modifier.height(24.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        LucideIcon(Lucide.ChevronDown, 16.dp, Color(0xFF002BB7).copy(alpha = 0.773f))
-                        BasicText(if (post.replyCount == 1) "Show 1 reply" else "Show all ${post.replyCount} replies", style = wsText(12f, 16f, 400, Color(0xFF002BB7).copy(alpha = 0.773f)))
+                    Box(Modifier.height(24.dp).tapNoRipple { replying = !replying }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { BasicText("Reply", style = wsText(12f, 16f, 500, if (c.dark) Color(0xFFF1F7FE).copy(alpha = 0.71f) else Color(0xFF000714).copy(alpha = 0.624f))) }
+                    if (post.replyCount > 0 && thread.replies[post.id] == null) Row(Modifier.height(24.dp).tapNoRipple { scope.launch { thread.showReplies(post.id) } }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LucideIcon(Lucide.ChevronDown, 16.dp, (if (c.dark) Color(0xFF9EB1FF) else Color(0xFF002BB7).copy(alpha = 0.773f)))
+                        BasicText(if (post.replyCount == 1) "Show 1 reply" else "Show all ${post.replyCount} replies", style = wsText(12f, 16f, 400, (if (c.dark) Color(0xFF9EB1FF) else Color(0xFF002BB7).copy(alpha = 0.773f))))
                     }
                 }
+                if (replying) CommentComposer("Add a reply...", if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), thread.posting, { thread.post(it, post.id) }, label = "Reply") { replying = false }
+                thread.replies[post.id]?.forEach { r -> CommentRow(r, thread, services, 0.dp, nested = true) }
             }
         }
     }
@@ -240,7 +261,7 @@ private fun ProjectEmbed(entry: ProjectEntry, services: AppServices, modifier: M
 
 /** `content` is a `document` tree of paragraphs; text and links become one string, images/videos become blocks. */
 @Composable
-private fun PostBody(post: ApiComment, services: AppServices) {
+internal fun PostBody(post: ApiComment, services: AppServices) {
     val c = WsTheme.colors
     val blocks = (post.content as? JsonObject)?.get("children") as? JsonArray ?: return
     val link = if (c.dark) Color(0xFF60A5FA) else Color(0xFF2563EB)
@@ -264,6 +285,7 @@ private fun AnnotatedString.Builder.appendInline(children: JsonArray?, link: Col
                 val bold = (n["bold"] as? JsonPrimitive)?.booleanOrNull == true
                 if (bold) withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(t) } else append(t)
             }
+            "user" -> (n["username"] as? JsonPrimitive)?.contentOrNull?.let { withStyle(SpanStyle(color = Color(0xFF3B82F6))) { append("@$it") } }
             "image" -> (n["url"] as? JsonPrimitive)?.contentOrNull?.let { media += it }
             "link" -> {
                 val kids = n["children"] as? JsonArray
@@ -292,25 +314,25 @@ private fun PostMedia(url: String, services: AppServices) {
 
 /** Heart and thumbs-down first (always), then the other emoji by count, then the add-reaction button. */
 @Composable
-private fun Reactions(post: ApiComment, services: AppServices) {
+internal fun Reactions(post: ApiComment, services: AppServices, onToggle: ((String) -> Unit)? = null) {
     LaunchedEffect(Unit) { services.loadEmoji() }
-    val tone = Color(0xFF000714).copy(alpha = 0.624f)
+    val tone = if (WsTheme.colors.dark) Color(0xFFF1F7FE).copy(alpha = 0.71f) else Color(0xFF000714).copy(alpha = 0.624f)
     val byName = post.reactions.associate { it.emoji.name to it.userIds.size }
     val others = post.reactions.filter { it.emoji.name != "heart" && it.emoji.name != "-1" }.sortedByDescending { it.userIds.size }
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-        ReactionChip(tone, count = byName["heart"] ?: 0) { LucideIcon(Lucide.Heart, 16.dp, tone) }
-        ReactionChip(tone, count = byName["-1"] ?: 0) { LucideIcon(Lucide.ThumbsDown, 16.dp, tone) }
+        ReactionChip(tone, count = byName["heart"] ?: 0, onClick = onToggle?.let { f -> { f("heart") } }) { LucideIcon(Lucide.Heart, 16.dp, tone) }
+        ReactionChip(tone, count = byName["-1"] ?: 0, onClick = onToggle?.let { f -> { f("-1") } }) { LucideIcon(Lucide.ThumbsDown, 16.dp, tone) }
         others.forEach { r ->
             val glyph = services.emoji[r.emoji.name]
-            if (glyph != null) ReactionChip(tone, count = r.userIds.size) { BasicText(glyph, style = wsText(14f, 16f, 400, tone)) }
+            if (glyph != null) ReactionChip(tone, count = r.userIds.size, onClick = onToggle?.let { f -> { f(r.emoji.name) } }) { BasicText(glyph, style = wsText(14f, 16f, 400, tone)) }
         }
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { LucideIcon(Lucide.SmilePlus, 16.dp, tone) }
     }
 }
 
 @Composable
-private fun ReactionChip(tone: Color, count: Int, icon: @Composable () -> Unit) {
-    Row(Modifier.height(24.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun ReactionChip(tone: Color, count: Int, onClick: (() -> Unit)? = null, icon: @Composable () -> Unit) {
+    Row(Modifier.height(24.dp).then(if (onClick != null) Modifier.tapNoRipple(onClick) else Modifier).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) { icon() }
         BasicText("$count", style = wsText(12f, 16f, 400, tone))
     }

@@ -1,0 +1,444 @@
+package dev.segually.websim.ui.screens
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.ChevronUp
+import com.composables.icons.lucide.ChartNoAxesColumn
+import com.composables.icons.lucide.ChevronDown
+import com.composables.icons.lucide.Copy
+import com.composables.icons.lucide.Ellipsis
+import com.composables.icons.lucide.Play
+import com.composables.icons.lucide.Heart
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.MessageSquare
+import com.composables.icons.lucide.Send
+import com.composables.icons.lucide.TrendingUp
+import com.composables.icons.lucide.X
+import dev.segually.websim.data.ApiComment
+import dev.segually.websim.data.ApiEmoji
+import dev.segually.websim.data.ApiReaction
+import dev.segually.websim.data.AppServices
+import dev.segually.websim.data.ProjectEntry
+import dev.segually.websim.data.parseInstant
+import dev.segually.websim.data.rememberImage
+import dev.segually.websim.data.thumbnailSource
+import dev.segually.websim.data.timeAgo
+import dev.segually.websim.theme.WsTheme
+import dev.segually.websim.theme.wsText
+import dev.segually.websim.ui.LucideIcon
+import dev.segually.websim.ui.components.UserAvatarImage
+import dev.segually.websim.ui.components.Wordmark
+import dev.segually.websim.ui.components.tapNoRipple
+import kotlinx.coroutines.launch
+
+/** Like state of one project: loaded from `GET /project/:id/like`, toggled with `POST`/`DELETE`, optimistic. */
+private class LikeState(private val services: AppServices, private val entry: ProjectEntry, private val mobile: Boolean, base: Long) {
+    var liked by mutableStateOf(false)
+    var count by mutableStateOf(base)
+    var loaded by mutableStateOf(false)
+
+    suspend fun load() { runCatching { services.api.isLiked(entry.project!!.id) }.onSuccess { liked = it; loaded = true } }
+
+    suspend fun toggle() {
+        val next = !liked
+        liked = next; count += if (next) 1 else -1
+        runCatching { services.api.setLiked(entry.project!!.id, next, entry.site?.id, entry.revision?.version ?: entry.project.currentVersion, mobile) }.onFailure {
+            liked = !next; count += if (next) -1 else 1
+            services.showToast("Couldn't update like")
+        }
+    }
+}
+
+/** Comments of one project plus lazily loaded replies; reactions and posts are optimistic where the API allows. */
+internal class CommentThread(private val services: AppServices, private val projectId: String, private val source: String = "project") {
+    var items by mutableStateOf<List<ApiComment>?>(null)
+    val replies = mutableStateMapOf<String, List<ApiComment>>()
+    var posting by mutableStateOf(false)
+
+    private var cursor: String? = null
+    var hasMore by mutableStateOf(false)
+    private var loading = false
+
+    suspend fun load() = more()
+
+    suspend fun more() {
+        if (loading || (items != null && !hasMore)) return
+        loading = true
+        val r = runCatching { services.api.comments(projectId, cursor) }.getOrNull()
+        if (r != null) { items = items.orEmpty() + r.items.filter { n -> items.orEmpty().none { it.id == n.id } }; cursor = r.next; hasMore = r.next != null }
+        else if (items == null) items = emptyList()
+        loading = false
+    }
+
+    suspend fun showReplies(id: String) {
+        runCatching { services.api.replies(projectId, id) }.onSuccess { replies[id] = it }.onFailure { services.showToast("Couldn't load replies") }
+    }
+
+    suspend fun post(text: String, parentId: String? = null): Boolean {
+        if (services.userId == null) { services.showToast("Log in to comment"); return false }
+        posting = true
+        val ok = runCatching { services.api.postComment(projectId, text.trim(), parentId, parentId, source) }.onSuccess { c ->
+            if (parentId == null) items = listOf(c) + items.orEmpty()
+            else { replies[parentId] = replies[parentId].orEmpty() + c; items = items?.map { if (it.id == parentId) it.copy(replyCount = it.replyCount + 1) else it } }
+        }.onFailure { services.showToast("Couldn't post comment") }.isSuccess
+        posting = false
+        return ok
+    }
+
+    suspend fun toggle(comment: ApiComment, emoji: String) {
+        val me = services.userId ?: run { services.showToast("Log in to react"); return }
+        val had = comment.reactions.any { it.emoji.name == emoji && me in it.userIds }
+        fun apply(c: ApiComment, add: Boolean): ApiComment {
+            val existing = c.reactions.firstOrNull { it.emoji.name == emoji }
+            val next = when {
+                add && existing == null -> c.reactions + ApiReaction(ApiEmoji(emoji), listOf(me))
+                add -> c.reactions.map { if (it === existing) it.copy(userIds = it.userIds + me) else it }
+                else -> c.reactions.map { if (it === existing) it.copy(userIds = it.userIds - me) else it }.filter { it.userIds.isNotEmpty() }
+            }
+            return c.copy(reactions = next)
+        }
+        fun swap(add: Boolean) {
+            items = items?.map { if (it.id == comment.id) apply(it, add) else it }
+            replies.keys.toList().forEach { k -> replies[k] = replies[k].orEmpty().map { if (it.id == comment.id) apply(it, add) else it } }
+        }
+        swap(!had)
+        runCatching { services.api.react(projectId, comment.id, emoji, !had) }.onFailure { swap(had); services.showToast("Couldn't react") }
+    }
+}
+
+/** Dark-mode values measured on the site (computed styles, colorScheme dark). */
+private fun tone(dark: Boolean): Color = if (dark) Color(0xFFF1F7FE).copy(alpha = 0.71f) else Color(0xFF000714).copy(alpha = 0.624f)
+private fun replyLink(dark: Boolean): Color = if (dark) Color(0xFF9EB1FF) else Color(0xFF002BB7).copy(alpha = 0.773f)
+
+private val Red500 = Color(0xFFEF4444)
+private val Red400 = Color(0xFFF87171)
+
+/** Full-screen project page (no playback yet: the thumbnail stands where the player goes). */
+@Composable
+fun ProjectPage(entry: ProjectEntry, services: AppServices, landscape: Boolean, topInset: Dp, bottomInset: Dp, onClose: () -> Unit) {
+    val p = entry.project ?: return
+    val scope = rememberCoroutineScope()
+    val like = remember(p.id) { LikeState(services, entry, !landscape, p.stats.likes) }
+    LaunchedEffect(p.id) { like.load() }
+    val thread = remember(p.id) { CommentThread(services, p.id) }
+    LaunchedEffect(p.id) { thread.load() }
+    val comments = thread.items
+    if (landscape) DesktopProject(entry, services, like, thread, comments, topInset, onClose) { scope.launch { like.toggle() } }
+    else MobileProject(entry, services, like, thread, comments, topInset, bottomInset, onClose) { scope.launch { like.toggle() } }
+}
+
+@Composable
+private fun PlayerThumb(entry: ProjectEntry, services: AppServices, modifier: Modifier, scale: ContentScale) {
+    val image = rememberImage(services.images, entry.thumbnailSource?.let { services.images.thumbnailUrl(it) })
+    Box(modifier.background(Color(0xFFDDDDDD))) {
+        if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = scale, alignment = Alignment.Center)
+    }
+}
+
+// ───────────────────────────── desktop ─────────────────────────────
+
+@Composable
+private fun DesktopProject(entry: ProjectEntry, services: AppServices, like: LikeState, thread: CommentThread, comments: List<ApiComment>?, topInset: Dp, onClose: () -> Unit, onLike: () -> Unit) {
+    val c = WsTheme.colors
+    val p = entry.project ?: return
+    val sidebarBg = if (c.dark) Color(0xFF09090B) else Color(0xFFF4F4F5)
+    val headerBg = if (c.dark) Color(0xFF1B1B1D) else Color(0xFFF4F4F5)
+    val line = if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB)
+    Row(Modifier.fillMaxSize().background(if (c.dark) Color(0xFF111111) else Color(0xFFF3F4F6)).padding(top = topInset)) {
+        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+            PlayerThumb(entry, services, Modifier.widthIn(max = 784.dp).fillMaxWidth().aspectRatio(4 / 3f), ContentScale.Fit)
+            Box(Modifier.align(Alignment.TopStart).padding(12.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).tapNoRipple(onClose), contentAlignment = Alignment.Center) {
+                LucideIcon(Lucide.ArrowLeft, 18.dp, Color.White)
+            }
+        }
+        Box(Modifier.width(1.dp).fillMaxHeight().background(line))
+        Column(Modifier.width(399.dp).fillMaxHeight().background(sidebarBg)) {
+            Column(Modifier.fillMaxWidth().background(headerBg).padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                    UserAvatarImage(services.images, p.createdBy?.avatarUrl, 40.dp)
+                    Column(Modifier.weight(1f)) {
+                        BasicText(p.title?.takeIf { it.isNotBlank() } ?: "Untitled", maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(18f, 22.5f, 700, c.titleStrong))
+                        Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            BasicText("@${p.createdBy?.username ?: ""}", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false), style = wsText(13f, 19.5f, 500, if (c.dark) Color(0xFFD1D5DB) else Color(0xFF374151)))
+                            BasicText("·", style = wsText(13f, 19.5f, 400, Color(0xFF9CA3AF)))
+                            parseInstant(p.createdAt)?.let { BasicText(shortAge(it), style = wsText(13f, 19.5f, 400, Color(0xFF6B7280))) }
+                            BasicText("·", style = wsText(13f, 19.5f, 400, Color(0xFF9CA3AF)))
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                LucideIcon(Lucide.Play, 11.dp, Color(0xFF6B7280), filled = true)
+                                BasicText("${p.stats.views}", style = wsText(13f, 19.5f, 400, Color(0xFF6B7280)))
+                            }
+                        }
+                    }
+                    Row(
+                        Modifier.padding(top = 1.dp).height(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.05f)).tapNoRipple(onLike).padding(start = 6.dp, end = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        LucideIcon(Lucide.Heart, 19.dp, if (like.liked) (if (c.dark) Red400 else Red500) else c.text, filled = like.liked)
+                        BasicText("${like.count}", style = wsText(15f, 22.5f, 600, if (c.dark) Color.White else Color(0xFF111827)))
+                    }
+                }
+                val d = p.description?.takeIf { it.isNotBlank() }
+                if (d != null) BasicText(d, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp), style = wsText(15f, 24.375f, 400, if (c.dark) Color(0xFF9CA3AF) else Color(0xFF4B5563)))
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(line))
+            CommentsList(thread, comments, services, Modifier.weight(1f), sidePad = 8.dp)
+            NextUp(p.id, p.createdBy?.id, services)
+        }
+    }
+}
+
+/** The "Next up:" panel pinned under the comments: header (37) + 108 of list, rows 104 tall (measured live). */
+@Composable
+private fun NextUp(projectId: String, ownerId: String?, services: AppServices) {
+    val c = WsTheme.colors
+    val items by androidx.compose.runtime.produceState<List<ProjectEntry>>(emptyList(), projectId) { value = runCatching { services.api.recommended(projectId, ownerId) }.getOrDefault(emptyList()) }
+    val line = if (c.dark) Color(0xFF404040) else Color(0xFFE4E4E7)
+    val gray = if (c.dark) Color(0xFFD1D5DB) else Color(0xFF374151)
+    Column(Modifier.fillMaxWidth().background(if (c.dark) Color.Black else Color.White)) {
+        Box(Modifier.fillMaxWidth().height(1.dp).background(line))
+        Row(Modifier.fillMaxWidth().height(37.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicText("Next up:", modifier = Modifier.weight(1f), style = wsText(14f, 20f, 500, c.text))
+            LucideIcon(Lucide.ChevronUp, 16.dp, Color(0xFF6B7280))
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(if (c.dark) Color(0xFF404040) else Color(0xFFE9E9EB)))
+        LazyColumn(Modifier.fillMaxWidth().height(107.dp)) {
+            items(items, key = { it.project!!.id }) { e ->
+                val rp = e.project ?: return@items
+                Row(Modifier.fillMaxWidth().height(104.dp).tapNoRipple { services.openProject = e }.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val img = rememberImage(services.images, e.thumbnailSource?.let { services.images.thumbnailUrl(it) })
+                    Box(Modifier.size(160.dp, 96.dp).clip(RoundedCornerShape(2.8.dp)).background(if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB))) {
+                        if (img != null) Image(img, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alignment = Alignment.TopCenter)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        BasicText(rp.title?.takeIf { it.isNotBlank() } ?: "Untitled", maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(13.92f, 19.5f, 600, c.text))
+                        Spacer(Modifier.height(3.dp))
+                        Row(Modifier.height(24.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            UserAvatarImage(services.images, rp.createdBy?.avatarUrl, 24.dp)
+                            BasicText(rp.createdBy?.username ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(14f, 20f, 400, c.text))
+                        }
+                        Spacer(Modifier.height(5.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                BasicText("${rp.stats.likes}", style = wsText(14f, 20f, 400, gray))
+                                LucideIcon(Lucide.Heart, 14.dp, gray)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                BasicText("${rp.stats.views}", style = wsText(14f, 20f, 400, gray))
+                                LucideIcon(Lucide.ChartNoAxesColumn, 14.dp, gray)
+                            }
+                            BasicText("•", style = wsText(14f, 20f, 400, gray))
+                            parseInstant(rp.createdAt)?.let { BasicText(shortAge(it), style = wsText(14f, 20f, 400, gray)) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommentsList(thread: CommentThread, comments: List<ApiComment>?, services: AppServices, modifier: Modifier, sidePad: Dp) {
+    val c = WsTheme.colors
+    val line = if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB)
+    LazyColumn(modifier.fillMaxWidth()) {
+        item {
+            Column(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 8.dp)) {
+                Box(Modifier.padding(horizontal = 8.dp)) { CommentComposer("Add a comment...", line, thread.posting, { thread.post(it, null) }) }
+                Row(Modifier.fillMaxWidth().height(28.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(end = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        LucideIcon(Lucide.TrendingUp, 14.dp, if (c.dark) Color(0xFF9CA3AF) else Color(0xFF4B5563))
+                        BasicText("Best", style = wsText(13f, 19.5f, 500, if (c.dark) Color(0xFF9CA3AF) else Color(0xFF4B5563)))
+                    }
+                }
+            }
+        }
+        if (comments == null) item { BasicText("Loading…", modifier = Modifier.padding(16.dp), style = wsText(14f, 20f, 400, c.muted)) }
+        else {
+            items(comments, key = { it.id }) { CommentRow(it, thread, services, sidePad) }
+            if (thread.hasMore) item(key = "more") { androidx.compose.runtime.LaunchedEffect(comments.size) { thread.more() } ; Spacer(Modifier.height(24.dp)) }
+        }
+    }
+}
+
+/** The site's comment box: one line until focused, then a taller box with Cancel / submit (measured live). */
+@Composable
+internal fun CommentComposer(
+    placeholder: String, line: Color, busy: Boolean, submit: suspend (String) -> Boolean,
+    label: String = "Comment", bare: Boolean = false, textSize: Float = 16f, onDone: () -> Unit = {},
+) {
+    val c = WsTheme.colors
+    val scope = rememberCoroutineScope()
+    var text by remember { mutableStateOf("") }
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(6.dp)
+    val frame = if (bare) Modifier else Modifier.clip(shape)
+        .background(if (c.dark) Color.Black.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.85f))
+        .border(if (focused) 2.dp else 1.dp, if (focused) Color(0xFF3E63DD) else if (c.dark) Color(0xFFD9EDFF).copy(alpha = 0.25f) else line, shape)
+    Column(Modifier.fillMaxWidth().then(frame)) {
+        Box(Modifier.fillMaxWidth().heightIn(min = if (focused || bare) 40.dp else 32.dp).padding(horizontal = if (bare) 0.dp else 11.dp, vertical = if (focused) 8.dp else 4.dp), contentAlignment = Alignment.CenterStart) {
+            androidx.compose.foundation.text.BasicTextField(
+                text, { text = it }, textStyle = wsText(textSize, textSize * 1.5f, 400, if (c.dark) Color(0xFFEDEEF0) else Color(0xFF1C2024)),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(if (c.dark) Color(0xFFEDEEF0) else Color(0xFF1C2024)),
+                modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+            )
+            if (text.isEmpty()) BasicText(placeholder, style = wsText(textSize, textSize * 1.5f, 400, if (c.dark) Color(0xFF808089) else c.placeholder))
+        }
+        if (focused || text.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.height(24.dp).clip(RoundedCornerShape(4.5.dp)).tapNoRipple { text = ""; onDone() }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                BasicText("Cancel", style = wsText(12f, 16f, 400, tone(c.dark)))
+            }
+            Spacer(Modifier.width(11.dp))
+            Box(
+                Modifier.height(24.dp).clip(RoundedCornerShape(4.5.dp)).background(if (text.isBlank() || busy) Color(0xFF3E63DD).copy(alpha = 0.5f) else Color(0xFF3E63DD))
+                    .tapNoRipple { if (text.isNotBlank() && !busy) scope.launch { if (submit(text)) { text = ""; onDone() } } }.padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) { BasicText(label, style = wsText(12f, 16f, 500, Color.White)) }
+        }
+    }
+}
+
+@Composable
+internal fun CommentRow(comment: ApiComment, thread: CommentThread, services: AppServices, sidePad: Dp, nested: Boolean = false) {
+    val scope = rememberCoroutineScope()
+    var replying by remember { mutableStateOf(false) }
+    val c = WsTheme.colors
+    Row(Modifier.fillMaxWidth().padding(horizontal = sidePad, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        UserAvatarImage(services.images, comment.author?.avatarUrl, 32.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(Modifier.fillMaxWidth().height(24.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicText("@${comment.author?.username ?: "unknown"}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(13f, 19.5f, 600, if (c.dark) Color(0xFFD4D4D4) else Color(0xFF404040)))
+                parseInstant(comment.createdAt)?.let { BasicText(timeAgo(it), maxLines = 1, style = wsText(11f, 16.5f, 400, Color(0xFF9CA3AF))) }
+                Spacer(Modifier.weight(1f))
+                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) { LucideIcon(Lucide.Ellipsis, 16.dp, c.text) }
+            }
+            PostBody(comment, services)
+            Reactions(comment, services) { e -> scope.launch { thread.toggle(comment, e) } }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.height(24.dp).tapNoRipple { replying = !replying }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { BasicText("Reply", style = wsText(12f, 16f, 500, tone(WsTheme.colors.dark))) }
+                if (!nested && comment.replyCount > 0 && thread.replies[comment.id] == null) Row(Modifier.height(24.dp).tapNoRipple { scope.launch { thread.showReplies(comment.id) } }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LucideIcon(Lucide.ChevronDown, 16.dp, replyLink(WsTheme.colors.dark))
+                    BasicText(if (comment.replyCount == 1) "Show 1 reply" else "Show all ${comment.replyCount} replies", style = wsText(12f, 16f, 400, replyLink(WsTheme.colors.dark)))
+                }
+            }
+            if (replying) CommentComposer("Add a reply...", if (WsTheme.colors.dark) Color(0xFF404040) else Color(0xFFE5E7EB), thread.posting, { thread.post(it, comment.id) }, label = "Reply") { replying = false }
+            if (!nested) thread.replies[comment.id]?.forEach { r -> CommentRow(r, thread, services, 0.dp, nested = true) }
+        }
+    }
+}
+
+/** "3d" style age used in the desktop header. */
+private fun shortAge(at: kotlinx.datetime.Instant): String {
+    val s = (kotlin.time.Clock.System.now() - at).inWholeSeconds.coerceAtLeast(0)
+    return when {
+        s < 60 -> "${s}s"
+        s < 3600 -> "${s / 60}m"
+        s < 86400 -> "${s / 3600}h"
+        s < 86400 * 7 -> "${s / 86400}d"
+        s < 86400 * 30 -> "${s / 86400 / 7}w"
+        s < 86400 * 365 -> "${s / 86400 / 30}mo"
+        else -> "${s / 86400 / 365}y"
+    }
+}
+
+// ───────────────────────────── mobile ─────────────────────────────
+
+@Composable
+private fun MobileProject(entry: ProjectEntry, services: AppServices, like: LikeState, thread: CommentThread, comments: List<ApiComment>?, topInset: Dp, bottomInset: Dp, onClose: () -> Unit, onLike: () -> Unit) {
+    val c = WsTheme.colors
+    val p = entry.project ?: return
+    var drawer by remember { mutableStateOf(false) }
+    val ink = Color.White
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth().padding(top = topInset)) {
+                PlayerThumb(entry, services, Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)), ContentScale.Fit)
+                Box(Modifier.align(Alignment.TopStart).padding(8.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).tapNoRipple(onClose), contentAlignment = Alignment.Center) {
+                    LucideIcon(Lucide.ArrowLeft, 18.dp, ink)
+                }
+            }
+            Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                ActionButton(onLike) {
+                    LucideIcon(Lucide.Heart, 20.dp, if (like.liked) (if (c.dark) Red400 else Red500) else ink, filled = like.liked)
+                    BasicText("${like.count}", style = wsText(13f, 20f, 500, if (like.liked) (if (c.dark) Red400 else Red500) else ink.copy(alpha = 0.75f)))
+                }
+                ActionButton({ drawer = true }) {
+                    LucideIcon(Lucide.MessageSquare, 20.dp, ink)
+                    BasicText("${p.stats.comments}", style = wsText(13f, 20f, 500, ink.copy(alpha = 0.75f)))
+                }
+                ActionButton({}) { LucideIcon(Lucide.Send, 20.dp, ink) }
+                Spacer(Modifier.weight(1f))
+                Row(
+                    Modifier.height(32.dp).clip(CircleShape).border(1.dp, ink.copy(alpha = 0.3f), CircleShape).padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    LucideIcon(Lucide.Copy, 16.dp, ink.copy(alpha = 0.75f))
+                    BasicText("Remix", style = wsText(14f, 20f, 500, ink.copy(alpha = 0.75f)))
+                }
+            }
+            Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                UserAvatarImage(services.images, p.createdBy?.avatarUrl, 32.dp)
+                BasicText(p.title?.takeIf { it.isNotBlank() } ?: "Untitled", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false), style = wsText(14f, 20f, 600, ink))
+                LucideIcon(Lucide.ChevronUp, 16.dp, ink.copy(alpha = 0.75f))
+                Spacer(Modifier.weight(1f))
+                Wordmark(18f, 27f, 0.1f, c.headerWordmark)
+            }
+            Spacer(Modifier.height(bottomInset))
+        }
+        if (drawer) {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).tapNoRipple { drawer = false })
+            val shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.75f).clip(shape).background(if (c.dark) Color(0xFF171717) else Color(0xFFF4F4F5)).tapNoRipple {}) {
+                Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    BasicText("${p.stats.comments} comments", modifier = Modifier.weight(1f), style = wsText(14f, 20f, 600, c.titleStrong))
+                    Box(Modifier.size(32.dp).tapNoRipple { drawer = false }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.X, 18.dp, c.text) }
+                }
+                CommentsList(thread, comments, services, Modifier.weight(1f), sidePad = 8.dp)
+                Spacer(Modifier.height(bottomInset))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionButton(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Row(Modifier.height(40.dp).widthIn(min = 40.dp).tapNoRipple(onClick).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { content() }
+}
