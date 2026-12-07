@@ -76,9 +76,12 @@ fun ProjectToolsRail(entry: ProjectEntry, services: AppServices) {
     val shape = RoundedCornerShape(16.dp)
     Column(Modifier.padding(vertical = 4.dp).width(52.dp).clip(shape).background(if (dark) Color.White.copy(alpha = 0.1f) else Color(0xFFF3F4F6))) {
         val thumb = rememberImage(services.images, entry.thumbnailSource?.let { services.images.thumbnailUrl(it) })
+        val pin = services.pinFor(p.id)
+        PinHoverCard(p.title, p.createdBy?.avatarUrl, if (pin != null) "Unpin" else "Pin", services, onAction = { if (pin != null) services.unpin(pin) else services.pinProject(entry) }) {
         Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).border(1.dp, line, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(Color.White)
             .tapNoRipple { if (services.projectTab != null) services.projectTab = if (mine) "build" else "comments" }) {
             if (thumb != null) Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
         }
         if (mine) ToolButton("Build", Lucide.Hammer, services.projectTab == "build", null) { services.projectTab = "build" }
         else ToolButton("History", Lucide.History, services.projectTab == "history", null) { services.toggleTab("history") }

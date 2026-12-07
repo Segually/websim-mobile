@@ -224,7 +224,7 @@ fun SignedInDesktop(
             Row(Modifier.width(railWidth + endInset).fillMaxHeight().background(s.railBg)) {
             Box(Modifier.width(1.dp).fillMaxHeight().background(s.railBorder))
             Column(
-                Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp + topInset, bottom = 1.dp + bottomInset, end = endInset),
+                Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp + topInset, bottom = 5.dp + bottomInset, end = endInset),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -234,11 +234,13 @@ fun SignedInDesktop(
                     Box(Modifier.size(48.dp).graphicsLayer { scaleX = logoScale; scaleY = logoScale }.hoverable(logoSrc).tapNoRipple { services.goHome(); panel = null }.padding(4.dp)) {
                         Image(painterResource(Res.drawable.swirl), null, Modifier.fillMaxSize().clip(CircleShape))
                     }
+                    Spacer(Modifier.height(8.dp)) // site (measured live): 8 between the logo and the bell
                     RailButton(Lucide.Bell, onClick = { toggle(PanelKind.Notifications) }, active = panel == PanelKind.Notifications, badge = { services.unreadLabel?.let { CountBadge(it, 18.dp, Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-1).dp)) } })
                     RailButton(Lucide.Heart, onClick = { toggle(PanelKind.Likes) }, active = panel == PanelKind.Likes)
                     RailButton(Lucide.Folder, onClick = { toggle(PanelKind.Projects) }, active = panel == PanelKind.Projects)
                     RailButton(Lucide.Plus, size = 48.dp, iconSize = 24.dp, onClick = { postScope.launch { services.startBuilder() } })
                     services.openProject?.let { ProjectToolsRail(it, services) }
+                    PinnedRail(services)
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     RailButton(Lucide.Bell, onClick = { services.openPage = "credits" }, active = services.openPage == "credits", badge = { if (services.hasClaimable) CountBadge(null, 8.dp, Modifier.align(Alignment.TopEnd)) }, content = { LucideIcon(WsIcons.Credits, 20.dp, s.railIcon) })

@@ -52,6 +52,17 @@ data class ApiRevision(
 @Serializable
 data class ApiSite(val id: String = "")
 
+/** `GET /pinned` → `pinned[]`: a project pinned to the sidebar, ordered by [rank] (a lexorank string). */
+@Serializable
+data class ApiPin(
+    val id: String,
+    val rank: String = "",
+    val project: ApiProject,
+    @SerialName("project_revision") val revision: ApiRevision? = null,
+) { val entry get() = ProjectEntry(project = project, revision = revision) }
+
+@Serializable data class PinnedResponse(val pinned: List<ApiPin> = emptyList())
+
 @Serializable
 data class ApiLike(@SerialName("created_at") val createdAt: String? = null)
 

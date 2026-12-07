@@ -101,6 +101,7 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
             async { runCatching { api.myProjects(null, "", "all") }.onSuccess { images.prefetchProjects(it.items) } },
             async { runCatching { api.likes(null) }.onSuccess { images.prefetchProjects(it.items) } },
             async { runCatching { api.publicHot(false, 0) }.onSuccess { images.prefetchProjects(it.items) } },
+            async { loadPinned() },
             async { fetchCached("balances") { api.balances() } },
             async { fetchCached("rewards") { api.rewards() } },
             async {
@@ -135,6 +136,45 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
     /** The project page's pinned sidebar tab (rail buttons); null = sidebar hidden. */
     var projectTab by mutableStateOf<String?>("comments")
     val visitedTabs = androidx.compose.runtime.mutableStateListOf<String>()
+
+    /** The sidebar's pinned projects (`GET /pinned`), ordered by rank; optimistic like the site's mutations. */
+    var pinned by mutableStateOf<List<ApiPin>>(emptyList())
+        private set
+
+    suspend fun loadPinned() { runCatching { api.pinned() }.onSuccess { pinned = it.sortedBy { p -> p.rank }; images.prefetchProjects(it.map { p -> p.entry }) } }
+
+    fun pinFor(projectId: String?): ApiPin? = projectId?.let { id -> pinned.firstOrNull { it.project.id == id } }
+
+    /** "Pin": new pins go before the first one (the site's `genPrev` of the first rank). */
+    fun pinProject(entry: ProjectEntry) {
+        val p = entry.project ?: return
+        if (pinFor(p.id) != null) return
+        val rank = LexoRank.between(null, pinned.firstOrNull()?.rank)
+        val temp = ApiPin("pending-${p.id}", rank, p, entry.revision)
+        val before = pinned
+        pinned = (pinned + temp).sortedBy { it.rank }
+        appScope.launch {
+            runCatching { api.pin(p.id, rank) }
+                .onSuccess { id -> pinned = pinned.map { if (it.id == temp.id) it.copy(id = id) else it } }
+                .onFailure { pinned = before }
+        }
+    }
+
+    fun unpin(pin: ApiPin) {
+        val before = pinned
+        pinned = pinned.filter { it.id != pin.id }
+        appScope.launch { runCatching { api.unpin(pin.id) }.onFailure { pinned = before } }
+    }
+
+    /** Drag-reorder: [pin] goes to [index] of the list; its rank sits between the new neighbours. */
+    fun movePin(pin: ApiPin, index: Int) {
+        val others = pinned.filter { it.id != pin.id }
+        val i = index.coerceIn(0, others.size)
+        val rank = LexoRank.between(others.getOrNull(i - 1)?.rank, others.getOrNull(i)?.rank)
+        val before = pinned
+        pinned = (others + pin.copy(rank = rank)).sortedBy { it.rank }
+        appScope.launch { runCatching { api.reorderPin(pin.id, rank) }.onFailure { pinned = before } }
+    }
 
     var profileMenuOpen by mutableStateOf(false)
     var feedbackOpen by mutableStateOf(false)

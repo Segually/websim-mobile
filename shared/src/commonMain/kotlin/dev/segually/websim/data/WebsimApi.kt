@@ -602,6 +602,32 @@ class WebsimApi(private val auth: AuthManager) {
         if (!r.ok) throw ApiException(r.status, "Couldn't upload files (${r.status})")
     }
 
+    /** `GET /pinned`: the projects pinned to the sidebar. */
+    suspend fun pinned(): List<ApiPin> {
+        val r = auth.api(HttpMethod.Get, "/pinned")
+        if (!r.ok) throw ApiException(r.status, "Couldn't load pinned projects (${r.status})")
+        return json.decodeFromString<PinnedResponse>(r.body).pinned
+    }
+
+    /** `POST /pinned {project_id, rank}` → the new pin's id. */
+    suspend fun pin(projectId: String, rank: String): String {
+        val r = auth.api(HttpMethod.Post, "/pinned", body = buildJsonObject { put("project_id", projectId); put("rank", rank) }.toString())
+        if (!r.ok) throw ApiException(r.status, "Couldn't pin (${r.status})")
+        return ((kotlinx.serialization.json.Json.parseToJsonElement(r.body) as kotlinx.serialization.json.JsonObject)["id"] as kotlinx.serialization.json.JsonPrimitive).content
+    }
+
+    /** `PATCH /pinned/:id {rank}`: drag-reorder. */
+    suspend fun reorderPin(id: String, rank: String) {
+        val r = auth.api(HttpMethod.Patch, "/pinned/$id", body = buildJsonObject { put("rank", rank) }.toString())
+        if (!r.ok) throw ApiException(r.status, "Couldn't move (${r.status})")
+    }
+
+    /** `DELETE /pinned/:id`. */
+    suspend fun unpin(id: String) {
+        val r = auth.api(HttpMethod.Delete, "/pinned/$id")
+        if (!r.ok) throw ApiException(r.status, "Couldn't unpin (${r.status})")
+    }
+
     /** `DELETE /projects/:id/revisions/:version` (the ⋮ menu's Delete; the site shows it when `can_delete`). */
     suspend fun deleteRevision(projectId: String, version: Int) {
         val r = auth.api(HttpMethod.Delete, "/projects/$projectId/revisions/$version")
@@ -717,10 +743,24 @@ class WebsimApi(private val auth: AuthManager) {
         if (!r.ok) throw ApiException(r.status, "Couldn't delete (${r.status})")
     }
 
-    /** "Pin to Live": `PATCH /projects/:id {current_version}` (read from the site's bundle). */
-    suspend fun pinVersion(projectId: String, version: Int) {
-        val r = auth.api(HttpMethod.Patch, "/projects/$projectId", body = buildJsonObject { put("current_version", version) }.toString())
-        if (!r.ok) throw ApiException(r.status, "Couldn't pin (${r.status})")
+    /**
+     * The site's `B()` in its History row ("Pin as live version"): a draft is first saved as a version
+     * (`PATCH /projects/:id/revisions/:v {draft:false}`), then `PATCH /projects/:id {current_version, auto_set_current}`,
+     * where auto_set_current is true when the pinned version is at least the newest saved one (read from the site's bundle).
+     */
+    suspend fun pinVersion(projectId: String, version: Int, draft: Boolean = false) {
+        if (draft) {
+            val d = auth.api(HttpMethod.Patch, "/projects/$projectId/revisions/$version", body = buildJsonObject { put("draft", false) }.toString())
+            if (d.status == 409) throw ApiException(409, "A newer version was saved after v$version was started. Open v$version and save it to merge them, then make it live.")
+            if (!d.ok) throw ApiException(d.status, "Couldn't make v$version live.")
+        }
+        val newest = runCatching { revisions(projectId).filter { !it.draft }.maxOfOrNull { it.version } }.getOrNull()
+        val r = auth.api(HttpMethod.Patch, "/projects/$projectId", body = buildJsonObject {
+            put("current_version", version)
+            if (newest != null) put("auto_set_current", version >= newest)
+        }.toString())
+        if (r.status == 409) throw ApiException(409, "v$version was deleted, so it can't go live.")
+        if (!r.ok) throw ApiException(r.status, "Couldn't make v$version live.")
     }
 
     /** "Delete version…": `DELETE /projects/:id/revisions/:version`. */

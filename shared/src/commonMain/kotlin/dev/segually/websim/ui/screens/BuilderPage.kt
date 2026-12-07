@@ -87,6 +87,23 @@ fun BuilderPage(info: BuilderInfo, services: AppServices, landscape: Boolean, to
     val scope = rememberCoroutineScope()
     val chat = remember(info) { services.builderChat(info) }
     LaunchedEffect(chat) { services.ensureProject(info.projectId); services.projectCache[info.projectId]?.project?.currentVersion?.let { chat.adopt(it) } }
+    // While the agent builds, the open project follows each autosaved revision (`save_status` moves chat.version). Once the turn
+    // has ended and the new revision's row exists (with its screenshot) the page is settled and polling stops.
+    LaunchedEffect(chat.version, chat.busy) {
+        val pid = info.projectId
+        var tries = 0
+        while (tries++ < 8) {
+            val row = runCatching { services.api.revisions(pid) }.getOrNull()?.firstOrNull { it.version == chat.version }
+            if (row != null) {
+                services.openProject?.takeIf { it.project?.id == pid }?.let { open ->
+                    services.openProject = open.copy(revision = dev.segually.websim.data.ApiRevision(row.version, row.screenshot ?: open.revision?.currentScreenshotUrl))
+                }
+                if (!chat.busy && row.screenshot != null) break
+            }
+            if (!chat.busy && row != null && tries >= 3) break
+            kotlinx.coroutines.delay(if (chat.busy) 4000 else 2000)
+        }
+    }
     var tab by remember { mutableStateOf("build") }
     val bg = if (c.dark) Color(0xFF09090B) else Color(0xFFF4F4F5)
     Column(Modifier.fillMaxSize().background(bg).padding(top = topInset, bottom = bottomInset)) {
@@ -336,6 +353,18 @@ internal fun HistoryPane(chat: BuilderChat, services: AppServices, onTab: (Strin
     }
     val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFD4D4D8)
     val grey = if (c.dark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
+    val canEdit by produceState(false, chat.info.projectId) { value = services.api.permissions(chat.info.projectId)?.get("can_edit") == true }
+    val pinScope = services.appScope
+    // site: `B()` on the History row's version badge and in its menu
+    val pinIt = { r: dev.segually.websim.data.RevisionRow ->
+        live = r.version
+        pinScope.launch {
+            runCatching { services.api.pinVersion(chat.info.projectId, r.version, r.draft) }
+                .onFailure { live = null; services.showToast(it.message ?: "Couldn't make v${r.version} live.") }
+            reload++
+        }
+        Unit
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val list = rows
         if (list == null) item { BasicText("Loading…", style = wsText(14f, 20f, 400, c.muted)) }
@@ -353,17 +382,17 @@ internal fun HistoryPane(chat: BuilderChat, services: AppServices, onTab: (Strin
                 }
             }
             if (r.draft) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).tapNoRipple { pick() }.background(if (c.dark) Color(0x33431407) else Color(0x80FFF7ED)).border(1.dp, if (selected) Color(0xFF3B82F6) else if (c.dark) Color(0x66FB923C) else Color(0xCCFDBA74), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                BasicText("v${r.version}", style = wsText(12f, 16f, 600, grey)); BasicText("  Draft", modifier = Modifier.weight(1f), style = wsText(12f, 16f, 400, grey))
+                BasicText("v${r.version}", modifier = Modifier.then(if (canEdit) Modifier.tapNoRipple { pinIt(r) } else Modifier), style = wsText(12f, 16f, 600, grey)); BasicText("  Draft", modifier = Modifier.weight(1f), style = wsText(12f, 16f, 400, grey))
                 BasicText("draft", modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0x1AF97316)).padding(horizontal = 6.dp, vertical = 2.dp), style = wsText(10f, 12f, 600, if (c.dark) Color(0xFFFDBA74) else Color(0xFFEA580C)))
             } else Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).tapNoRipple { pick() }.background(if (selected) (if (c.dark) Color(0x1A3B82F6) else Color(0x0F3B82F6)) else (if (c.dark) Color(0xFF1F1F1F) else Color.White)).border(1.dp, if (selected) Color(0xFF3B82F6) else line, RoundedCornerShape(8.dp)).padding(6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                BasicText(if (isLive) "v${r.version} · Live" else "v${r.version}", modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(if (isLive) Color(0x1A3B82F6) else (if (c.dark) Color(0xFF262626) else Color.White)).border(1.dp, if (isLive) Color(0xFF3B82F6).copy(alpha = 0.5f) else line, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp), style = wsText(12f, 16f, 600, if (isLive) (if (c.dark) Color(0xFF93C5FD) else Color(0xFF2563EB)) else c.text))
+                BasicText(if (isLive) "v${r.version} · Live" else "v${r.version}", modifier = Modifier.clip(RoundedCornerShape(4.dp)).then(if (!isLive && canEdit) Modifier.tapNoRipple { pinIt(r) } else Modifier).background(if (isLive) Color(0x1A3B82F6) else (if (c.dark) Color(0xFF262626) else Color.White)).border(1.dp, if (isLive) Color(0xFF3B82F6).copy(alpha = 0.5f) else line, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp), style = wsText(12f, 16f, 600, if (isLive) (if (c.dark) Color(0xFF93C5FD) else Color(0xFF2563EB)) else c.text))
                 r.from?.let { BasicText("↳ from v$it", maxLines = 1, style = wsText(12f, 16f, 400, grey)) }
                 }
                 }
-                VersionMenu(chat, services, r, isLive, onViewSource = { chat.sourceVersion = r.version; onTab("assets") }, onChanged = { reload++ }, onPin = { live = it }, onDelete = { v -> rows = rows?.filter { it.version != v } })
+                VersionMenu(chat, services, r, isLive, onViewSource = { chat.sourceVersion = r.version; onTab("assets") }, onChanged = { reload++ }, onPin = { pinIt(r) }, onDelete = { v -> rows = rows?.filter { it.version != v } })
                 }
                 Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     val img = dev.segually.websim.data.rememberImage(services.images, r.screenshot?.let { services.images.thumbnailUrl(it) })
@@ -394,7 +423,7 @@ private fun VersionMenu(chat: BuilderChat, services: AppServices, r: dev.seguall
             Column(Modifier.popIn().width(180.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF262626) else Color.White).border(1.dp, if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(vertical = 4.dp)) {
                 @Composable fun Item(label: String, color: Color = c.text, onClick: () -> Unit) = BasicText(label, modifier = Modifier.fillMaxWidth().tapNoRipple(onClick).padding(horizontal = 12.dp, vertical = 8.dp), style = wsText(14f, 20f, 400, color))
                 if (!confirm) {
-                    if (!isLive) Item("Pin to Live") { open = false; onPin(r.version); scope.launch { runCatching { services.api.pinVersion(chat.info.projectId, r.version) }.onSuccess { onChanged() }.onFailure { onChanged(); services.showToast("Couldn't pin this version") } } }
+                    if (!isLive) Item("Pin to Live") { open = false; onPin(r.version) }
                     Item("Remix from here") { open = false; scope.launch { services.startBuilder(chat.info.projectId, r.version, remix = true) } }
                     Item("Copy link") { open = false; clipboard.setText(androidx.compose.ui.text.AnnotatedString("https://websim.com/p/${chat.info.projectId}/${r.version}")); services.showToast("Link copied") }
                     Item("View source") { open = false; onViewSource() }

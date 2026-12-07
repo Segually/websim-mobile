@@ -359,7 +359,7 @@ fun Modifier.popIn(): Modifier {
     return graphicsLayer { alpha = t.value; val sc = 0.95f + 0.05f * t.value; scaleX = sc; scaleY = sc }
 }
 
-enum class MenuSide { Start, End, Center, Beside }
+enum class MenuSide { Start, End, Center, Beside, BesideCenter }
 
 /**
  * A menu anchored to the Box it is declared in: opens below the anchor (above when there is no room), edge-aligned to it,
@@ -375,6 +375,12 @@ fun AnchoredPopup(side: MenuSide, onDismissRequest: () -> Unit, content: @Compos
                 if (side == MenuSide.Beside) {
                     val x = if (anchorBounds.left - w - gap >= 0) anchorBounds.left - w - gap else anchorBounds.right + gap
                     val y = (anchorBounds.bottom - h).coerceIn(0, (windowSize.height - h).coerceAtLeast(0))
+                    return androidx.compose.ui.unit.IntOffset(x.coerceIn(0, (windowSize.width - w).coerceAtLeast(0)), y)
+                }
+                if (side == MenuSide.BesideCenter) {
+                    // Radix hover card, side="left": to the left of the anchor, centred on it (right side when there is no room)
+                    val x = if (anchorBounds.left - w - gap >= 0) anchorBounds.left - w - gap else anchorBounds.right + gap
+                    val y = (anchorBounds.top + (anchorBounds.height - h) / 2).coerceIn(0, (windowSize.height - h).coerceAtLeast(0))
                     return androidx.compose.ui.unit.IntOffset(x.coerceIn(0, (windowSize.width - w).coerceAtLeast(0)), y)
                 }
                 val x = when (side) {
