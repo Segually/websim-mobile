@@ -6,16 +6,17 @@ import android.provider.OpenableColumns
 
 /** The foreground activity registers [launcher]; [AndroidPlatform.pickMedia] goes through it and reads the chosen document. */
 object AndroidFilePicker {
-    var launcher: (() -> Unit)? = null
+    var launcher: ((Array<String>) -> Unit)? = null
+    val mediaTypes = arrayOf("image/*", "video/*", "application/mp4")
     private var pending: ((PickedFile?) -> Unit)? = null
     private var context: Context? = null
 
-    fun pick(context: Context, onPicked: (PickedFile?) -> Unit) {
+    fun pick(context: Context, types: Array<String> = mediaTypes, onPicked: (PickedFile?) -> Unit) {
         this.context = context
         val l = launcher
         if (l == null) { onPicked(null); return }
         pending = onPicked
-        l()
+        l(types)
     }
 
     fun deliver(uri: Uri?) {

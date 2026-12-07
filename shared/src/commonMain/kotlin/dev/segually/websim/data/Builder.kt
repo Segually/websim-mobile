@@ -18,6 +18,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
@@ -32,7 +33,9 @@ data class BuilderInfo(val projectId: String, val version: Int, val wsUrl: Strin
 data class RevisionRow(val id: String, val version: Int, val draft: Boolean, val screenshot: String?, val prompt: String?)
 
 sealed interface ChatMsg {
-    data class User(val text: String) : ChatMsg
+    /** A file sent with a prompt; [image] holds the bytes of images only (the site shows those as 64px thumbnails, other files as name chips). */
+    class Attached(val name: String, val image: ByteArray?)
+    data class User(val text: String, val files: List<Attached> = emptyList()) : ChatMsg
     data class Agent(val text: String) : ChatMsg
     data class Tool(val id: String, val title: String, val status: String) : ChatMsg
     data class Usage(val credits: Int) : ChatMsg
@@ -57,6 +60,10 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
 
     /** A version whose index.html the Assets tab should open (History → View source). */
     var sourceVersion by mutableStateOf<Int?>(null)
+
+    /** `session_ready.inboxAttachments`: whether the agent takes files staged through `inbox-attachments`. */
+    var inboxAttachments by mutableStateOf(false)
+        private set
 
     private var sessionId: String? = null
     private var socket: io.ktor.client.plugins.websocket.DefaultClientWebSocketSession? = null
@@ -89,21 +96,31 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
     fun stop() { job?.cancel(); job = null }
 
     /** Sends a prompt; the user bubble is added locally (the site does the same). */
-    fun send(text: String) {
+    fun send(text: String, files: List<dev.segually.websim.platform.PickedFile> = emptyList(), onFailed: (String) -> Unit = {}) {
         val sid = sessionId ?: return
-        if (text.isBlank() || busy) return
-        messages += ChatMsg.User(text)
+        if ((text.isBlank() && files.isEmpty()) || busy) return
         busy = true
+        scope.launch {
+            // Same order as the site: stage every file first, then send the prompt with their descriptors.
+            val staged = try { files.map { api.inboxAttachment(info.projectId, it.name, it.mime, it.bytes) } } catch (t: Throwable) {
+                busy = false; onFailed("Couldn't upload the file: ${t.message}. Your message wasn't sent."); return@launch
+            }
+            messages += ChatMsg.User(text, files.map { ChatMsg.Attached(it.name, if (it.mime.startsWith("image/")) it.bytes else null) })
+            transmit(sid, text, staged)
+        }
+    }
+
+    private suspend fun transmit(sid: String, text: String, staged: List<JsonObject>) {
         val frame = buildJsonObject {
             put("jsonrpc", "2.0"); put("id", 1 + reqId++)
             put("method", "session/prompt")
             put("params", buildJsonObject {
                 put("sessionId", sid)
                 put("prompt", buildJsonArray { add(buildJsonObject { put("type", "text"); put("text", text) }) })
-                put("_meta", buildJsonObject { put("submissionId", randomId()) })
+                put("_meta", buildJsonObject { put("submissionId", randomId()); if (staged.isNotEmpty()) put("attachments", buildJsonArray { staged.forEach { add(it) } }) })
             })
         }
-        scope.launch { socket?.send(Frame.Text(frame.toString())) }
+        socket?.send(Frame.Text(frame.toString()))
     }
 
     private suspend fun write(o: JsonObject) { socket?.send(Frame.Text(o.toString())) }
@@ -116,6 +133,7 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
         when (kind) {
             "session_ready" -> {
                 sessionId = o["sessionId"].str(); connected = true
+                inboxAttachments = (o["inboxAttachments"] as? JsonPrimitive)?.booleanOrNull == true
                 write(buildJsonObject { put("websim", "turn_autosave"); put("enabled", true); put("promote", true); put("projectId", info.projectId); put("projectVersion", info.version) })
                 write(buildJsonObject { put("websim", "runtime_config"); put("hostOrigin", "https://websim.com"); put("projectId", info.projectId); put("id", "req-1") })
                 replaying = true

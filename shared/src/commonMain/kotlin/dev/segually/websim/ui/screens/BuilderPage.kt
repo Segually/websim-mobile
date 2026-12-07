@@ -1,5 +1,7 @@
 package dev.segually.websim.ui.screens
 
+import androidx.compose.ui.graphics.decodeToImageBitmap
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.verticalScroll
@@ -143,7 +145,7 @@ internal fun BuilderPanel(chat: BuilderChat, services: AppServices, tab: String,
             BasicText(if (isPosted) "Posted" else if (everPosted) "Post update" else "Post", modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (canPost) Color(0xFF3B82F6) else Color(0xFF93C5FD)).tapNoRipple { if (canPost) sheet = true }.padding(horizontal = 14.dp, vertical = 8.dp), style = wsText(14f, 20f, 500, Color.White))
             if (sheet) PostSheet(chat, services, onDone = { posted = true; sheet = false }, onDismiss = { sheet = false })
         }
-        if (tab == "history") { Box(Modifier.weight(1f).fillMaxWidth()) { HistoryPane(chat, services, setTab) }; ChatComposer(chat) } else ChatPane(chat)
+        if (tab == "history") { Box(Modifier.weight(1f).fillMaxWidth()) { HistoryPane(chat, services, setTab) }; ChatComposer(chat, services) } else ChatPane(chat, services)
     }
 }
 
@@ -185,7 +187,7 @@ private fun PostSheet(chat: BuilderChat, services: AppServices, onDone: () -> Un
 }
 
 @Composable
-private fun ChatPane(chat: BuilderChat) {
+private fun ChatPane(chat: BuilderChat, services: AppServices) {
     val c = WsTheme.colors
     val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
     val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB)
@@ -201,7 +203,16 @@ private fun ChatPane(chat: BuilderChat) {
                 items(chat.messages.size) { i ->
                     when (val m = chat.messages[i]) {
                         is ChatMsg.User -> Box(Modifier.fillMaxWidth().padding(start = 40.dp), contentAlignment = Alignment.CenterEnd) {
-                            BasicText(m.text, modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (c.dark) Color(0xFF262626) else Color(0xFFF4F4F5)).padding(horizontal = 16.dp, vertical = 8.dp), style = wsText(15f, 24f, 400, c.text))
+                            Column(Modifier.clip(RoundedCornerShape(16.dp)).background(if (c.dark) Color(0xFF262626) else Color(0xFFF4F4F5)).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                                if (m.files.isNotEmpty()) Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    m.files.forEach { a ->
+                                        val bmp = remember(a) { a.image?.let { runCatching { it.decodeToImageBitmap() }.getOrNull() } }
+                                        if (bmp != null) androidx.compose.foundation.Image(bmp, a.name, Modifier.size(64.dp).clip(RoundedCornerShape(6.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                                        else Row(Modifier.height(32.dp).clip(RoundedCornerShape(6.dp)).background(if (c.dark) Color(0xFF404040) else Color.White.copy(alpha = 0.7f)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) { LucideIcon(Lucide.Paperclip, 14.dp, grey); BasicText(a.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 128.dp), style = wsText(12f, 16f, 400, c.text)) }
+                                    }
+                                }
+                                if (m.text.isNotEmpty()) BasicText(m.text, style = wsText(15f, 24f, 400, c.text))
+                            }
                         }
                         is ChatMsg.Agent -> BasicText(m.text, style = wsText(15f, 24f, 400, c.text))
                         is ChatMsg.Tool -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).border(1.dp, line, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -222,28 +233,46 @@ private fun ChatPane(chat: BuilderChat) {
             }
         }
         chat.error?.let { BasicText(it, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = wsText(12f, 16f, 400, Color(0xFFEF4444))) }
-        ChatComposer(chat)
+        ChatComposer(chat, services)
     }
 }
 
 @Composable
-private fun ChatComposer(chat: BuilderChat) {
+private fun ChatComposer(chat: BuilderChat, services: AppServices) {
     val c = WsTheme.colors
     val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
     val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB)
     var draft by remember { mutableStateOf("") }
-    val send = { if (draft.isNotBlank()) { chat.send(draft.trim()); draft = "" } }
+    val files = remember { androidx.compose.runtime.mutableStateListOf<dev.segually.websim.platform.PickedFile>() }
+    val send = {
+        if (draft.isNotBlank() || files.isNotEmpty()) {
+            val text = draft.trim(); val picked = files.toList()
+            chat.send(text, picked) { why -> services.showToast(why); draft = text; files.clear(); files.addAll(picked) }
+            draft = ""; files.clear()
+        }
+    }
     Column(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF1F1F1F) else Color.White).border(1.dp, line, RoundedCornerShape(12.dp))) {
         Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp, vertical = 12.dp)) {
             if (draft.isEmpty()) BasicText(if (chat.messages.any { it is ChatMsg.Tool }) "What would you like to change?" else "What would you like to build?", style = wsText(16f, 24f, 400, c.placeholder))
             BasicTextField(draft, { draft = it }, textStyle = wsText(16f, 24f, 400, c.text), cursorBrush = SolidColor(c.text), modifier = Modifier.fillMaxSize())
         }
+        if (files.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            files.forEachIndexed { i, f ->
+                Row(Modifier.clip(RoundedCornerShape(6.dp)).background(if (c.dark) Color(0xFF262626) else Color(0xFFF4F4F5)).tapNoRipple { files.removeAt(i) }.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LucideIcon(Lucide.Paperclip, 12.dp, grey)
+                    BasicText(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 128.dp), style = wsText(12f, 16f, 400, c.text))
+                    BasicText("×", style = wsText(12f, 16f, 400, grey))
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            LucideIcon(Lucide.Paperclip, 14.dp, grey)
-            BasicText("Attach files", style = wsText(12f, 16f, 400, grey))
+            if (chat.inboxAttachments) Row(Modifier.tapNoRipple { services.api.platform.pickFile { f -> if (f != null) { if (files.size >= 10) services.showToast("You can attach up to 10 files") else files.add(f) } } }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LucideIcon(Lucide.Paperclip, 14.dp, grey)
+                BasicText("Attach files", style = wsText(12f, 16f, 400, grey))
+            }
             Box(Modifier.weight(1f))
             BasicText("Websim Agent", style = wsText(12f, 16f, 400, grey))
-            val can = draft.isNotBlank() && !chat.busy && chat.connected
+            val can = (draft.isNotBlank() || files.isNotEmpty()) && !chat.busy && chat.connected
             BasicText(if (chat.busy) "…" else "Send", modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (can) Color(0xFF3E63DD) else Color(0xFF9CA3AF)).tapNoRipple { if (can) send() }.padding(horizontal = 10.dp, vertical = 4.dp), style = wsText(12f, 16f, 500, Color.White))
         }
     }

@@ -73,7 +73,7 @@ private fun parseCell(t: String): JsonElement = when {
 
 /** The project Database tab (`ViewBackendDatabase`): table chips with row counts, Schema, row search, 500-row pages, editable cells, row delete. */
 @Composable
-fun ProjectDatabasePane(projectId: String, title: String?, services: AppServices, modifier: Modifier = Modifier) {
+fun ProjectDatabasePane(projectId: String, title: String?, services: AppServices, modifier: Modifier = Modifier, onClose: () -> Unit = { services.projectTab = "history" }) {
     val c = WsTheme.colors
     val dark = c.dark
     val scope = rememberCoroutineScope()
@@ -108,12 +108,12 @@ fun ProjectDatabasePane(projectId: String, title: String?, services: AppServices
                 BasicText("Database", style = wsText(14f, 20f, 600, c.text))
                 BasicText((title ?: "Project database") + (tables?.let { " · ${it.size} table${if (it.size == 1) "" else "s"}" } ?: ""), maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(11f, 14f, 400, faint))
             }
-            Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).tapNoRipple { services.projectTab = "history" }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.X, 16.dp, faint) }
+            Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).tapNoRipple(onClose), contentAlignment = Alignment.Center) { LucideIcon(Lucide.X, 16.dp, faint) }
         }
         val list = tables
         if (list != null && list.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().border(0.5.dp, line).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     list.forEach { t ->
                         val on = t.name == table
                         Row(Modifier.clip(CircleShape).background(if (on) Color(0xFF3B82F6).copy(alpha = 0.1f) else Color.Transparent).then(if (on) Modifier.border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.4f), CircleShape) else Modifier).tapNoRipple { table = t.name; offset = 0; query = "" }.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -157,13 +157,19 @@ fun ProjectDatabasePane(projectId: String, title: String?, services: AppServices
                     if (shown.isEmpty()) Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                         BasicText(if (query.isNotBlank()) "Nothing matches" else "No rows", style = wsText(14f, 20f, 500, if (dark) Color(0xFFD4D4D4) else Color(0xFF374151)))
                         if (query.isNotBlank()) BasicText("Clear search", modifier = Modifier.padding(top = 4.dp).tapNoRipple { query = "" }, style = wsText(12f, 16f, 600, Color(0xFF3B82F6)))
-                    } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
+                    } else androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                      val avail = maxWidth.value - (if (r.editable) 32f else 0f)
+                      Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
+                        // One width per column (from its longest value), stretched to fill the dialog like the site's table, so every row lines up with the header.
+                        val natural = cols.associateWith { col -> (maxOf(col.length, r.rows.maxOfOrNull { cellText(it[col]).length } ?: 0) * 7.6f + 24f).coerceIn(96f, 448f) }
+                        val grow = if (natural.values.sum() in 1f..avail) avail / natural.values.sum() else 1f
+                        val colW = natural.mapValues { (it.value * grow).dp }
                         Row(Modifier.background(if (dark) Color(0xFF262626) else Color(0xFFF9FAFB))) {
                             if (r.editable) Box(Modifier.width(32.dp).height(32.dp), contentAlignment = Alignment.Center) {
                                 val ids = shown.mapNotNull { (it[ROWID] as? JsonPrimitive)?.content?.toDoubleOrNull()?.toLong() }
                                 Check(ids.isNotEmpty() && ids.all { it in selected }) { selected = if (ids.all { it in selected }) emptySet() else ids.toSet() }
                             }
-                            cols.forEach { BasicText(it.uppercase(), modifier = Modifier.widthIn(min = 96.dp).padding(horizontal = 10.dp, vertical = 8.dp), maxLines = 1, style = wsText(10.5f, 14f, 600, faint)) }
+                            cols.forEach { BasicText(it.uppercase(), modifier = Modifier.width(colW.getValue(it)).padding(horizontal = 10.dp, vertical = 8.dp), maxLines = 1, style = wsText(10.5f, 14f, 600, faint)) }
                         }
                         shown.forEachIndexed { i, row ->
                             val rid = (row[ROWID] as? JsonPrimitive)?.content?.toDoubleOrNull()?.toLong()
@@ -188,18 +194,19 @@ fun ProjectDatabasePane(projectId: String, title: String?, services: AppServices
                                         var seen by remember { mutableStateOf(false) }
                                         LaunchedEffect(Unit) { focus.requestFocus() }
                                         BasicTextField(draft, { draft = it }, singleLine = true, textStyle = wsText(12f, 18f, 400, c.text, family = FontFamily.Monospace), cursorBrush = SolidColor(c.text),
-                                            modifier = Modifier.widthIn(min = 128.dp).padding(horizontal = 6.dp, vertical = 3.dp).border(1.dp, Color(0xFF60A5FA), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 2.dp)
+                                            modifier = Modifier.width(colW.getValue(col)).padding(horizontal = 6.dp, vertical = 3.dp).border(1.dp, Color(0xFF60A5FA), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 2.dp)
                                                 .focusRequester(focus)
                                                 .onFocusChanged { if (it.isFocused) seen = true else if (seen) commit() }
                                                 .onPreviewKeyEvent { e ->
                                                     if (e.type != KeyEventType.KeyDown) false
                                                     else when (e.key) { Key.Enter -> { commit(); true }; Key.Escape -> { editing = null; true }; else -> false }
                                                 })
-                                    } else BasicText(cellText(v), modifier = Modifier.widthIn(min = 96.dp, max = 448.dp).then(if (rid != null) Modifier.tapNoRipple { editing = rid to col } else Modifier).padding(horizontal = 10.dp, vertical = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    } else BasicText(cellText(v), modifier = Modifier.width(colW.getValue(col)).then(if (rid != null) Modifier.tapNoRipple { editing = rid to col } else Modifier).padding(horizontal = 10.dp, vertical = 6.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                         style = wsText(13f, 18f, 400, if (isNull) (if (dark) Color(0xFF525252) else Color(0xFF9CA3AF)) else c.text).let { if (isNull) it.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic) else it })
                                 }
                             }
                         }
+                    }
                     }
                     if (selected.isNotEmpty()) Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp).clip(CircleShape).background(if (dark) Color(0xFF171717) else Color.White).border(1.dp, line, CircleShape).padding(start = 16.dp, top = 6.dp, end = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BasicText("${selected.size} selected", style = wsText(12f, 16f, 600, c.text))

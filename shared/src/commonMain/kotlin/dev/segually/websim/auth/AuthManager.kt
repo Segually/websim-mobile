@@ -213,6 +213,24 @@ class AuthManager(
         return once(session?.accessToken)
     }
 
+    /** Raw-body POST (the builder's `inbox-attachments`: the bytes are the body, the file name rides in a header). */
+    suspend fun postRaw(path: String, headers: Map<String, String>, contentType: String, bytes: ByteArray): ApiResponse {
+        suspend fun once(token: String?): ApiResponse {
+            val r = http.post("$apiOrigin/api/v1$path") {
+                header(HttpHeaders.Accept, "application/json")
+                headers.forEach { (k, v) -> header(k, v) }
+                if (token != null) header(HttpHeaders.Authorization, "Bearer $token")
+                contentType(runCatching { ContentType.parse(contentType) }.getOrDefault(ContentType.Application.OctetStream))
+                setBody(bytes)
+            }
+            return ApiResponse(r.status.value, r.bodyAsText())
+        }
+        val first = once(accessToken())
+        if (first.status != 401 || session == null) return first
+        refresh(force = true)
+        return once(session?.accessToken)
+    }
+
     /** Multipart upload with one `file` part (what the site's blob uploader sends). */
     suspend fun upload(path: String, fileName: String, mime: String, bytes: ByteArray): ApiResponse {
         suspend fun once(token: String?): ApiResponse {

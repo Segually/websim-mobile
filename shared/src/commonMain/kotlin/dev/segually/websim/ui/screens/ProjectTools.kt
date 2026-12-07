@@ -85,7 +85,6 @@ fun ProjectToolsRail(entry: ProjectEntry, services: AppServices) {
         ToolButton("Comments", Lucide.MessageSquareText, services.projectTab == "comments", p.stats.comments.takeIf { it > 0 }?.toInt()) { services.toggleTab("comments") }
         if (mine) ToolButton("Settings", Lucide.Settings, services.projectTab == "settings", null) { services.toggleTab("settings") }
         if (services.visitedTabs.contains("source")) ToolButton("View Source", Lucide.Code, services.projectTab == "source", null) { services.toggleTab("source") }
-        if (services.visitedTabs.contains("database")) ToolButton("View Data", Lucide.Database, services.projectTab == "database", null) { services.toggleTab("database") }
         if (services.visitedTabs.contains("stats")) ToolButton("Analytics", Lucide.ChartColumn, services.projectTab == "stats", null) { services.toggleTab("stats") }
         ToolsMenu(entry, services, mine)
     }
@@ -124,6 +123,13 @@ private fun ToolsMenu(entry: ProjectEntry, services: AppServices, mine: Boolean)
     val version = entry.revision?.version ?: p.currentVersion
     var canDelete by remember(p.id) { mutableStateOf(mine) }
     var hasData by remember(p.id, version) { mutableStateOf(false) }
+    var showData by remember(p.id) { mutableStateOf(false) }
+    // The site opens the backend database in a large dialog over the page, not in the sidebar.
+    if (showData) androidx.compose.ui.window.Popup(alignment = Alignment.Center, onDismissRequest = { showData = false }, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)).padding(8.dp)) {
+            Box(Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF171717) else Color.White)) { ProjectDatabasePane(p.id, p.title, services, Modifier.fillMaxSize()) { showData = false } }
+        }
+    }
     LaunchedEffect(p.id, version) {
         val perms = services.api.permissions(p.id)
         perms?.get("can_delete")?.let { canDelete = it }
@@ -139,7 +145,7 @@ private fun ToolsMenu(entry: ProjectEntry, services: AppServices, mine: Boolean)
                     LucideIcon(icon, 16.dp, c.text); BasicText(label, style = wsText(14f, 20f, 400, c.text))
                 }
                 Item("View Source", Lucide.Code) { services.toggleTab("source") }
-                if (hasData) Item("View Data", Lucide.Database) { services.toggleTab("database") }
+                if (hasData) Item("View Data", Lucide.Database) { showData = true }
                 Item("Project Analytics", Lucide.ChartColumn) { services.toggleTab("stats") }
                 if (mine) Item("Project Settings", Lucide.Settings) { services.toggleTab("settings") }
                 Item("History", Lucide.History) { services.toggleTab("history") }
@@ -196,7 +202,6 @@ internal fun ProjectSidebarTab(tab: String, entry: ProjectEntry, services: AppSe
             "assets", "source" -> AssetsPane(chat, services)
             "settings" -> ProjectSettingsPane(chat, services) { services.openProject = null }
             "stats" -> ProjectStatsPane(p.id, p.stats.views, services)
-            "database" -> ProjectDatabasePane(p.id, p.title, services)
             "build" -> BuildSidebar(p.id, version, services)
         }
     }

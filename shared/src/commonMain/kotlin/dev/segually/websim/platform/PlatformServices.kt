@@ -17,6 +17,8 @@ interface PlatformServices {
     val canImportSession: Boolean get() = false
     /** Opens the system file chooser for an image or video; [onPicked] gets null if cancelled. Hosts without one never call back. */
     fun pickMedia(onPicked: (PickedFile?) -> Unit) { onPicked(null) }
+    /** Any file (builder attachments); platforms without a general picker fall back to the media picker. */
+    fun pickFile(onPicked: (PickedFile?) -> Unit) = pickMedia(onPicked)
     /** Draws video frames for comment videos; null where the host has no player. */
     val videoSurface: VideoSurface? get() = null
     /** Persistent, size-bounded byte store for downloaded images (the app's cache folder); null where there is none. */

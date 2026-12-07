@@ -1,5 +1,7 @@
 package dev.segually.websim.data
 
+import io.ktor.http.encodeURLParameter
+import kotlinx.serialization.json.jsonObject as jsonObj
 import dev.segually.websim.auth.AuthManager
 import io.ktor.http.HttpMethod
 import io.ktor.http.encodeURLPathPart
@@ -454,6 +456,13 @@ class WebsimApi(private val auth: AuthManager) {
     }
 
     /** Create (`{}`), open (`projectId`+`version`) or remix (`remix = true`) through `POST /builder/sessions`. */
+    /** `POST /projects/:id/inbox-attachments`: stages a file for the agent; the answer (`att_id`, `name`, `mime`, `size`) goes into the prompt's `_meta.attachments`. */
+    suspend fun inboxAttachment(projectId: String, name: String, mime: String, bytes: ByteArray): kotlinx.serialization.json.JsonObject {
+        val r = auth.postRaw("/projects/${projectId.encodeURLPathPart()}/inbox-attachments", mapOf("x-websim-filename" to name.encodeURLParameter()), mime.ifBlank { "application/octet-stream" }, bytes)
+        if (r.status !in 200..299) error(Regex("\"message\"\\s*:\\s*\"([^\"]+)\"").find(r.body)?.groupValues?.get(1) ?: "Upload failed (${r.status})")
+        return kotlinx.serialization.json.Json.parseToJsonElement(r.body).jsonObj
+    }
+
     suspend fun builderSession(projectId: String? = null, version: Int? = null, remix: Boolean = false): BuilderInfo {
         val body = buildJsonObject {
             if (projectId != null) {

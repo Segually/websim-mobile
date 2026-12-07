@@ -95,6 +95,15 @@ private class DesktopPlatform(override val background: DesktopBackground, overri
     override fun download(url: String, fileName: String) = desktopDownload(url, fileName)
     override fun saveFile(bytes: ByteArray, fileName: String, mime: String): Boolean = desktopSaveFile(bytes, fileName)
 
+    override fun pickFile(onPicked: (dev.segually.websim.platform.PickedFile?) -> Unit) {
+        Thread {
+            val dialog = java.awt.FileDialog(null as java.awt.Frame?, "Attach a file", java.awt.FileDialog.LOAD)
+            dialog.isVisible = true
+            val f = dialog.file?.let { File(dialog.directory, it) }
+            onPicked(f?.let { dev.segually.websim.platform.PickedFile(it.name, java.net.URLConnection.guessContentTypeFromName(it.name) ?: "application/octet-stream", it.readBytes()) })
+        }.start()
+    }
+
     override fun pickMedia(onPicked: (dev.segually.websim.platform.PickedFile?) -> Unit) {
         Thread {
             val dialog = java.awt.FileDialog(null as java.awt.Frame?, "Add image or video", java.awt.FileDialog.LOAD)
