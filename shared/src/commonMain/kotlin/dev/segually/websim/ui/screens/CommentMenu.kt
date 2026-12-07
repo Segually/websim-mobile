@@ -69,7 +69,7 @@ internal fun CommentMenu(comment: ApiComment, services: AppServices) {
         Box(Modifier.size(24.dp).tapNoRipple { open = true }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.Ellipsis, 16.dp, c.text) }
         if (open) Popup(alignment = Alignment.TopEnd, offset = IntOffset(0, 30), onDismissRequest = { open = false }) {
             val shape = RoundedCornerShape(8.dp)
-            Column(Modifier.width(180.dp).shadow(10.dp, shape).clip(shape).background(menuBg).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), shape).padding(4.dp)) {
+            Column(Modifier.popIn().width(180.dp).shadow(10.dp, shape).clip(shape).background(menuBg).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), shape).padding(4.dp)) {
                 Item("Copy link", c.text) {
                     open = false
                     val pid = comment.projectId

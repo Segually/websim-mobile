@@ -177,7 +177,7 @@ fun main() {
                                 if (dy != 0f) { step(if (dy < 0) 1 else -1); ev.changes.forEach { it.consume() } }
                             }
                         },
-                ) { App(auth) }
+                ) { App(auth, darkTheme = System.getenv("WEBSIM_THEME")?.let { it == "dark" } ?: androidx.compose.foundation.isSystemInDarkTheme()) }
             }
         }
     }

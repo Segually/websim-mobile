@@ -53,11 +53,11 @@ object DesktopVideoSurface : VideoSurface {
                             if (w > 0 && hh > 0) state.aspect = w.toFloat() / hh
                             if (state.playing) player.play() else { player.play(); player.pause() }
                         }
-                        player.setOnError { state.failed = true }
-                        player.media.setOnError { state.failed = true }
+                        player.setOnError { System.err.println("[video] player error: " + player.error); state.failed = true }
+                        player.media.setOnError { System.err.println("[video] media error: " + player.media.error); state.failed = true }
                         panel.scene = Scene(root, javafx.scene.paint.Color.BLACK)
                         h.player = player; h.view = view
-                    }.onFailure { state.failed = true }
+                    }.onFailure { System.err.println("[video] failed: " + it); state.failed = true }
                 }
             }
         })

@@ -1,5 +1,6 @@
 package dev.segually.websim.ui.screens
 
+import dev.segually.websim.ui.components.popIn
 import dev.segually.websim.ui.components.enterToSubmit
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -347,7 +348,7 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
                         LucideIcon(Lucide.ChevronDown, 16.dp, grey)
                     }
                     if (themeMenu) androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.IntOffset(0, 80), onDismissRequest = { themeMenu = false }) {
-                        Column(Modifier.width(96.dp).clip(RoundedCornerShape(6.dp)).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), RoundedCornerShape(6.dp)).padding(4.dp)) {
+                        Column(Modifier.popIn().width(96.dp).clip(RoundedCornerShape(6.dp)).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), RoundedCornerShape(6.dp)).padding(4.dp)) {
                             listOf("light", "dark", "auto").forEach { m ->
                                 BasicText(m.replaceFirstChar { it.uppercase() }, modifier = Modifier.fillMaxWidth().height(32.dp).tapNoRipple { dev.segually.websim.theme.ThemeChoice.mode = m; themeMenu = false }.padding(horizontal = 8.dp).wrapContentHeight(Alignment.CenterVertically), style = wsText(14f, 20f, 400, c.text))
                             }
@@ -606,7 +607,7 @@ private fun ChatGptDialog(services: AppServices, connected: Boolean, onClose: ()
     LaunchedEffect(Unit) { if (!connected) begin() }
     androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
         val shape = RoundedCornerShape(8.dp)
-        Column(Modifier.widthIn(max = 380.dp).clip(shape).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), shape).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.popIn().widthIn(max = 380.dp).clip(shape).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), shape).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val grey = if (c.dark) Color(0xFF9CA3AF) else Color(0xFF4B5563)
             @Composable fun Btn(label: String, fill: Color?, fg: Color, onTap: () -> Unit) = BasicText(label, modifier = Modifier.clip(RoundedCornerShape(4.dp)).then(if (fill != null) Modifier.background(fill) else Modifier.border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFD4D4D8), RoundedCornerShape(4.dp))).tapNoRipple(onTap).padding(horizontal = 12.dp, vertical = 8.dp), style = wsText(14f, 20f, 500, fg))
             if (connected && done == null) {

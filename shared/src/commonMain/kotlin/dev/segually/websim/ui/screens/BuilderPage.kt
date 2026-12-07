@@ -1,5 +1,9 @@
 package dev.segually.websim.ui.screens
 
+import androidx.compose.runtime.produceState
+import dev.segually.websim.ui.components.popIn
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.decodeToImageBitmap
 import androidx.compose.foundation.shape.CircleShape
@@ -223,6 +227,16 @@ private fun ChatPane(chat: BuilderChat, services: AppServices) {
                             }
                         }
                         is ChatMsg.Agent -> BasicText(m.text, style = wsText(15f, 24f, 400, c.text))
+                        is ChatMsg.Thought -> {
+                            var open by remember(i) { mutableStateOf(false) }
+                            Column(Modifier.fillMaxWidth().tapNoRipple { open = !open }) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    BasicText("Thinking", style = wsText(12f, 16f, 500, grey))
+                                    LucideIcon(if (open) Lucide.ChevronUp else Lucide.ChevronDown, 12.dp, grey)
+                                }
+                                if (open) BasicText(m.text.trim(), modifier = Modifier.padding(top = 4.dp), style = wsText(13f, 20f, 400, grey))
+                            }
+                        }
                         is ChatMsg.Tool -> {
                             var open by remember(m.id) { mutableStateOf(false) }
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(if (c.dark) Color(0x6627272A) else Color(0x66F4F4F5)).border(1.dp, line, RoundedCornerShape(6.dp)).then(if (m.detail.isNotEmpty()) Modifier.tapNoRipple { open = !open } else Modifier).padding(horizontal = 8.dp, vertical = 6.dp)) {
@@ -243,6 +257,15 @@ private fun ChatPane(chat: BuilderChat, services: AppServices) {
                         is ChatMsg.Notice -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (c.dark) Color(0x8027272A) else Color(0x80F4F4F5)).border(1.dp, line, RoundedCornerShape(10.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             LucideIcon(Lucide.Info, 14.dp, grey); BasicText(m.text, style = wsText(13f, 20f, 400, grey))
                         }
+                    }
+                }
+                if (chat.busy) item {
+                    // live activity: the tool the agent is running right now, or that it is working
+                    val live = chat.messages.lastOrNull { it is ChatMsg.Tool && it.status != "completed" && it.status != "failed" } as? ChatMsg.Tool
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val pulse by androidx.compose.animation.core.rememberInfiniteTransition().animateFloat(0.3f, 1f, androidx.compose.animation.core.infiniteRepeatable(tween(700), androidx.compose.animation.core.RepeatMode.Reverse))
+                        Box(Modifier.size(8.dp).graphicsLayer { alpha = pulse }.clip(CircleShape).background(Color(0xFF3E63DD)))
+                        BasicText(live?.title ?: "Working…", maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(12f, 16f, 400, grey))
                     }
                 }
             }
@@ -352,7 +375,7 @@ private fun VersionMenu(chat: BuilderChat, services: AppServices, r: dev.seguall
     Box {
         Box(Modifier.size(28.dp).tapNoRipple { open = true }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.EllipsisVertical, 16.dp, grey) }
         if (open) androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, onDismissRequest = { open = false; confirm = false }) {
-            Column(Modifier.width(180.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF262626) else Color.White).border(1.dp, if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(vertical = 4.dp)) {
+            Column(Modifier.popIn().width(180.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF262626) else Color.White).border(1.dp, if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(vertical = 4.dp)) {
                 @Composable fun Item(label: String, color: Color = c.text, onClick: () -> Unit) = BasicText(label, modifier = Modifier.fillMaxWidth().tapNoRipple(onClick).padding(horizontal = 12.dp, vertical = 8.dp), style = wsText(14f, 20f, 400, color))
                 if (!confirm) {
                     if (!isLive) Item("Pin to Live") { open = false; onPin(r.version); scope.launch { runCatching { services.api.pinVersion(chat.info.projectId, r.version) }.onSuccess { onChanged() }.onFailure { onChanged(); services.showToast("Couldn't pin this version") } } }
@@ -406,7 +429,7 @@ internal fun ProjectSettingsPane(chat: BuilderChat, services: AppServices, onClo
                 LucideIcon(Lucide.ChevronDown, 16.dp, grey)
             }
             if (menu == key) androidx.compose.ui.window.Popup(onDismissRequest = { menu = null }, offset = androidx.compose.ui.unit.IntOffset(0, 100)) {
-                Column(Modifier.width(300.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF262626) else Color.White).border(1.dp, line, RoundedCornerShape(8.dp)).padding(vertical = 4.dp)) {
+                Column(Modifier.popIn().width(300.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF262626) else Color.White).border(1.dp, line, RoundedCornerShape(8.dp)).padding(vertical = 4.dp)) {
                     options.forEach { (label, sub, act) -> Row(Modifier.fillMaxWidth().tapNoRipple { menu = null; act() }.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         BasicText(label, style = wsText(14f, 20f, 500, c.text)); BasicText(sub, style = wsText(12f, 16f, 400, grey))
                     } }
@@ -475,6 +498,13 @@ internal fun AssetsPane(chat: BuilderChat, services: AppServices) {
             if (chat.sourceVersion != null) { viewing = list.firstOrNull { it.first == "index.html" }; chat.sourceVersion = null }
         }
     }
+    var sizes by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
+    LaunchedEffect(chat.info.projectId, shown) { runCatching { services.api.revisionFileSizes(chat.info.projectId, shown) }.onSuccess { sizes = it } }
+    fun tok(path: String): String? {
+        if (!Regex("\\.(html|css|js|jsx|ts|tsx|json|xml|svg|md|txt|yml|yaml|frag)$", RegexOption.IGNORE_CASE).containsMatchIn(path)) return null
+        val n = ((sizes[path] ?: return null) / 3.5).let { kotlin.math.ceil(it).toLong() }
+        return "[" + (if (n < 1000) "$n" else "${kotlin.math.round(n / 100.0) / 10.0}k") + " tok]"
+    }
     LaunchedEffect(viewing) { source = null; viewing?.let { v -> source = runCatching { services.api.assetText(v.second) }.getOrElse { "Couldn't load this file." } } }
     val files = entries?.map { it.first }
     val grey = if (c.dark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
@@ -493,9 +523,20 @@ internal fun AssetsPane(chat: BuilderChat, services: AppServices) {
     var query by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf<String?>(null) }
     var gridView by remember { mutableStateOf(true) }
+    var kinds by remember { mutableStateOf(setOf<String>()) }
+    var filtersOpen by remember { mutableStateOf(false) }
     val all = files.orEmpty()
+    // site: the Filters menu lists only the types present; membership is by content type, approximated here by extension
+    val extOf = mapOf(
+        "images" to setOf("png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "svg", "ico"),
+        "sfx" to setOf("mp3", "wav", "ogg", "m4a", "aac", "flac"), "music" to setOf("mp3", "wav", "ogg", "m4a", "aac", "flac"),
+        "3d" to setOf("gltf", "glb"), "fonts" to setOf("ttf", "otf", "woff", "woff2"),
+        "code" to setOf("js", "ts", "jsx", "tsx", "css", "scss", "sass", "less", "html", "htm", "json", "xml", "yaml", "yml", "md", "txt", "py", "mjs"),
+    )
+    fun kindMatch(path: String, k: String) = path.substringAfterLast('.', "").lowercase() in (extOf[k] ?: emptySet())
+    val present = listOf("images", "sfx", "music", "3d", "fonts", "code").filter { k -> all.any { kindMatch(it, k) } }
     val q = query.trim().lowercase()
-    val scoped = all.filter { (folder == null || it.startsWith("$folder/")) && (q.isEmpty() || it.lowercase().contains(q)) }
+    val scoped = all.filter { (folder == null || it.startsWith("$folder/")) && (q.isEmpty() || it.lowercase().contains(q)) && (kinds.isEmpty() || kinds.any { k -> kindMatch(it, k) }) }
     val inFolder = scoped.map { if (folder == null) it else it.removePrefix("$folder/") }
     val dirs = inFolder.filter { '/' in it }.map { it.substringBefore('/') }.distinct().sorted()
     val here = inFolder.filter { '/' !in it }
@@ -505,6 +546,23 @@ internal fun AssetsPane(chat: BuilderChat, services: AppServices) {
             // site: `h2.text-base.font-semibold` "Project Assets (N)"
             BasicText("Project Assets" + if (all.isNotEmpty()) " (${all.size})" else "", style = wsText(16f, 24f, 600, c.text))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box {
+                    Row(Modifier.height(34.dp).clip(CircleShape).border(1.dp, if (kinds.isNotEmpty()) Color.Transparent else border, CircleShape).background(if (kinds.isNotEmpty()) (if (c.dark) Color(0xFF262626) else Color(0xFFF3F4F6)) else Color.Transparent).tapNoRipple { filtersOpen = !filtersOpen }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        BasicText("Filters" + if (kinds.isNotEmpty()) " (${kinds.size})" else "", style = wsText(14f, 20f, 400, c.text))
+                    }
+                    if (filtersOpen) androidx.compose.ui.window.Popup(alignment = Alignment.TopStart, offset = androidx.compose.ui.unit.IntOffset(0, with(androidx.compose.ui.platform.LocalDensity.current) { 38.dp.roundToPx() }), onDismissRequest = { filtersOpen = false }) {
+                        Column(Modifier.popIn().width(180.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF262626) else Color.White).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(vertical = 4.dp)) {
+                            present.forEach { k ->
+                                val on = k in kinds
+                                Row(Modifier.fillMaxWidth().tapNoRipple { kinds = if (on) kinds - k else kinds + k }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Box(Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)).border(1.dp, border, RoundedCornerShape(3.dp)), contentAlignment = Alignment.Center) { if (on) Box(Modifier.size(10.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF3B82F6))) }
+                                    BasicText(k.replaceFirstChar { it.uppercase() }, style = wsText(14f, 20f, 400, c.text))
+                                }
+                            }
+                            if (kinds.isNotEmpty()) BasicText("Clear All", modifier = Modifier.fillMaxWidth().tapNoRipple { kinds = emptySet() }.padding(horizontal = 12.dp, vertical = 8.dp), style = wsText(12f, 16f, 400, Color(0xFF2563EB)))
+                        }
+                    }
+                }
                 Box(Modifier.weight(1f).height(34.dp).clip(CircleShape).border(1.dp, border, CircleShape).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         LucideIcon(Lucide.Search, 14.dp, Color(0xFF9CA3AF))
@@ -571,11 +629,19 @@ internal fun AssetsPane(chat: BuilderChat, services: AppServices) {
                 val mark = when (ext) { "js", "mjs" -> "JS"; "html" -> "</>"; "css" -> "#"; "json" -> "{}"; else -> ext.uppercase().take(4) }
                 val open = { entries?.firstOrNull { it.first == path }?.let { viewing = it }; Unit }
                 if (gridView) Column(Modifier.tapNoRipple { open() }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(100.dp).clip(RoundedCornerShape(12.dp)).background(tile), contentAlignment = Alignment.Center) { BasicText(mark, style = wsText(22f, 28f, 700, ink)) }
+                    Box(Modifier.size(100.dp).clip(RoundedCornerShape(12.dp)).background(tile), contentAlignment = Alignment.Center) {
+                        // site: text files show a tiny preview of their content behind the type mark
+                        val key = entries?.firstOrNull { it.first == path }?.second
+                        val preview by produceState<String?>(null, key) { value = if (key != null && tok(path) != null) runCatching { services.api.assetText(key).take(600) }.getOrNull() else null }
+                        preview?.let { BasicText(it, modifier = Modifier.fillMaxSize().padding(4.dp), overflow = TextOverflow.Clip, style = wsText(3f, 4f, 400, ink.copy(alpha = 0.55f)).copy(fontFamily = FontFamily.Monospace)) }
+                        BasicText(mark, style = wsText(22f, 28f, 700, ink))
+                    }
                     BasicText(name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp).widthIn(max = 100.dp), style = wsText(12f, 16f, 400, grey))
+                    tok(path)?.let { BasicText(it, style = wsText(9f, 12f, 400, if (c.dark) Color(0xFF6B7280) else Color(0xFF9CA3AF))) }
                 } else Row(Modifier.fillMaxWidth().tapNoRipple { open() }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.size(40.dp).clip(RoundedCornerShape(4.dp)).background(tile), contentAlignment = Alignment.Center) { BasicText(mark, style = wsText(12f, 16f, 700, ink)) }
-                    BasicText(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(14f, 20f, 500, c.text))
+                    Column { BasicText(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(14f, 20f, 500, c.text))
+                        tok(path)?.let { BasicText(it, style = wsText(10f, 14f, 400, if (c.dark) Color(0xFF6B7280) else Color(0xFF9CA3AF))) } }
                 }
             }
         }
@@ -627,7 +693,7 @@ private fun AgentPicker(chat: BuilderChat, services: AppServices) {
             LucideIcon(Lucide.ChevronDown, 12.dp, grey)
         }
         if (open) androidx.compose.ui.window.Popup(alignment = Alignment.BottomEnd, offset = androidx.compose.ui.unit.IntOffset(0, -80), onDismissRequest = { open = false }) {
-            Column(Modifier.width(220.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF171717) else Color.White).border(1.dp, if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(4.dp)) {
+            Column(Modifier.popIn().width(220.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF171717) else Color.White).border(1.dp, if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(4.dp)) {
                 options.forEach { o ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(if (o.id == current) (if (c.dark) Color(0x14FFFFFF) else Color(0xFFF4F4F5)) else Color.Transparent).tapNoRipple { open = false; chat.setModel(o.id) { services.showToast(it) } }.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         BasicText(o.label.removePrefix("Websim "), modifier = Modifier.weight(1f), style = wsText(14f, 20f, 400, c.text))

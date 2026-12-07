@@ -37,6 +37,7 @@ sealed interface ChatMsg {
     class Attached(val name: String, val image: ByteArray?)
     data class User(val text: String, val files: List<Attached> = emptyList()) : ChatMsg
     data class Agent(val text: String) : ChatMsg
+    data class Thought(val text: String) : ChatMsg
     data class Tool(val id: String, val title: String, val status: String, val detail: String = "") : ChatMsg
     data class Usage(val credits: Int) : ChatMsg
     data class Notice(val text: String) : ChatMsg
@@ -188,6 +189,11 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
                 val t = u["content"]?.jsonObject?.get("text").str() ?: return
                 val last = messages.lastOrNull()
                 if (last is ChatMsg.Agent) messages[messages.lastIndex] = last.copy(text = last.text + t) else messages += ChatMsg.Agent(t)
+            }
+            "agent_thought_chunk" -> {
+                val t = u["content"]?.jsonObject?.get("text").str() ?: return
+                val last = messages.lastOrNull()
+                if (last is ChatMsg.Thought) messages[messages.lastIndex] = last.copy(text = last.text + t) else messages += ChatMsg.Thought(t)
             }
             "tool_call", "tool_call_update" -> {
                 val id = u["toolCallId"].str() ?: return

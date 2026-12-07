@@ -142,7 +142,7 @@ private fun ToolsMenu(entry: ProjectEntry, services: AppServices, mine: Boolean)
     Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(16.dp)).tapNoRipple { open = true }, contentAlignment = Alignment.Center) {
         LucideIcon(Lucide.EllipsisVertical, 20.dp, if (c.dark) Color.White.copy(alpha = 0.7f) else Color(0xFF4B5563))
         if (open) Popup(alignment = Alignment.TopStart, offset = IntOffset(-220, -40), onDismissRequest = { open = false }) {
-            Column(Modifier.width(200.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(vertical = 4.dp)) {
+            Column(Modifier.popIn().width(200.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(vertical = 4.dp)) {
                 @Composable fun Item(label: String, icon: ImageVector, onClick: () -> Unit) = Row(Modifier.fillMaxWidth().tapNoRipple { open = false; onClick() }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LucideIcon(icon, 16.dp, c.text); BasicText(label, style = wsText(14f, 20f, 400, c.text))
                 }

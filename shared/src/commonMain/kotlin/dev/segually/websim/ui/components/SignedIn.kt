@@ -336,7 +336,7 @@ fun TopChip(selected: Boolean, range: String, onPick: (String) -> Unit) {
         FilterChip(FeedChips.last(), selected, suffix = if (selected) TopRanges.first { it.first == range }.second else null) { open = true }
         if (open) androidx.compose.ui.window.Popup(alignment = Alignment.TopStart, offset = androidx.compose.ui.unit.IntOffset(0, 80), onDismissRequest = { open = false }) {
             val shape = RoundedCornerShape(8.dp)
-            Column(Modifier.width(140.dp).shadow(10.dp, shape).clip(shape).background(s.menuBgDesktop).padding(4.dp)) {
+            Column(Modifier.popIn().width(140.dp).shadow(10.dp, shape).clip(shape).background(s.menuBgDesktop).padding(4.dp)) {
                 TopRanges.forEach { (key, label) ->
                     BasicText(label, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).tapNoRipple { open = false; onPick(key) }.padding(horizontal = 12.dp, vertical = 8.dp), style = wsText(14f, 20f, if (selected && key == range) 600 else 400, s.menuText))
                 }

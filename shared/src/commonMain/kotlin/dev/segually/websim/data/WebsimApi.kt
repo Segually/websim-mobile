@@ -514,6 +514,19 @@ class WebsimApi(private val auth: AuthManager) {
     }
 
     /** Path to bucket key for every file of a version. */
+    /** Byte size per path for a revision's files (the site shows `[N tok]` = ceil(size / 3.5) under text files). */
+    suspend fun revisionFileSizes(projectId: String, version: Int): Map<String, Long> {
+        val r = auth.api(HttpMethod.Get, "/projects/$projectId/revisions/$version/assets")
+        if (!r.ok) return emptyMap()
+        val arr = (kotlinx.serialization.json.Json.parseToJsonElement(r.body) as? kotlinx.serialization.json.JsonObject)?.get("assets") as? kotlinx.serialization.json.JsonArray ?: return emptyMap()
+        return arr.mapNotNull {
+            val o = it as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            val path = (o["path"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return@mapNotNull null
+            val size = (o["size"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull() ?: return@mapNotNull null
+            path to size
+        }.toMap()
+    }
+
     suspend fun revisionFileKeys(projectId: String, version: Int): List<Pair<String, String>> {
         val r = auth.api(HttpMethod.Get, "/projects/$projectId/revisions/$version/assets")
         if (!r.ok) throw ApiException(r.status, "Couldn't load files (${r.status})")

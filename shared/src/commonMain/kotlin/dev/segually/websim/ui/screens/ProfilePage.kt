@@ -261,7 +261,7 @@ private fun ProfileHeader(state: ProfileState, landscape: Boolean) {
                             if (menu) androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, offset = androidx.compose.ui.unit.IntOffset(0, 30), onDismissRequest = { menu = false }) {
                                 val shape = RoundedCornerShape(8.dp)
                                 val menuScope = rememberCoroutineScope()
-                                Column(Modifier.width(128.dp).shadow(10.dp, shape).clip(shape).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), shape).padding(4.dp)) {
+                                Column(Modifier.popIn().width(128.dp).shadow(10.dp, shape).clip(shape).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), shape).padding(4.dp)) {
                                     if (user != null && me != user.id) {
                                         listOf(
                                             Triple(if (state.following == true) "Unfollow" else "Follow", if (state.following == true) Lucide.UserMinus else Lucide.UserPlus) { menuScope.launch { state.toggleFollow() } },
