@@ -39,9 +39,19 @@ class DesktopWebLogin : ExternalBrowser {
             })
             frame = f
             Platform.setImplicitExit(false)
+            fun fail(why: String) {
+                System.err.println("websim login: $why")
+                SwingUtilities.invokeLater {
+                    f.contentPane.removeAll()
+                    f.contentPane.add(javax.swing.JTextArea("Couldn't show the sign-in page in this window:\n\n$why\n\nClose this window, sign in at websim.com in your browser, then use \"paste a session\" in the login dialog.").apply { isEditable = false; lineWrap = true; wrapStyleWord = true; margin = java.awt.Insets(16, 16, 16, 16) })
+                    f.contentPane.revalidate(); f.contentPane.repaint()
+                }
+            }
             Platform.runLater {
-                val view = WebView()
+                val view = try { WebView() } catch (t: Throwable) { fail("the embedded browser (JavaFX WebView) failed to start: ${t}"); return@runLater }
                 val engine = view.engine
+                engine.loadWorker.exceptionProperty().addListener { _, _, e -> if (e != null && !done) System.err.println("websim login: load error: $e") }
+                engine.loadWorker.stateProperty().addListener { _, _, st -> if (st == javafx.concurrent.Worker.State.FAILED && !done) fail("the page failed to load (${engine.loadWorker.exception ?: "no details"}). Check your internet connection.") }
                 // Google refuses sign-in from embedded browsers that say so; present as regular desktop Chrome.
                 engine.userAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
                 engine.locationProperty().addListener { _, _, loc ->

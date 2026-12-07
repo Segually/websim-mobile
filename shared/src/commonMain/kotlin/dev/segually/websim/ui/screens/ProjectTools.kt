@@ -79,7 +79,7 @@ fun ProjectToolsRail(entry: ProjectEntry, services: AppServices) {
             .tapNoRipple { if (services.projectTab != null) services.projectTab = if (mine) "build" else "comments" }) {
             if (thumb != null) Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
-        if (mine) ToolButton("Build", Lucide.Hammer, services.projectTab == "build", null) { scope.launch { services.startBuilder(p.id, p.currentVersion) } }
+        if (mine) ToolButton("Build", Lucide.Hammer, services.projectTab == "build", null) { services.projectTab = "build" }
         else ToolButton("History", Lucide.History, services.projectTab == "history", null) { services.toggleTab("history") }
         ToolButton("Assets", Lucide.LayoutGrid, services.projectTab == "assets", assets.takeIf { it > 0 }) { services.toggleTab("assets") }
         ToolButton("Comments", Lucide.MessageSquareText, services.projectTab == "comments", p.stats.comments.takeIf { it > 0 }?.toInt()) { services.toggleTab("comments") }
@@ -197,6 +197,7 @@ internal fun ProjectSidebarTab(tab: String, entry: ProjectEntry, services: AppSe
             "settings" -> ProjectSettingsPane(chat, services) { services.openProject = null }
             "stats" -> ProjectStatsPane(p.id, services)
             "database" -> ProjectDatabasePane(p.id, p.title, services)
+            "build" -> BuildSidebar(p.id, version, services)
         }
     }
 }
@@ -214,4 +215,25 @@ private fun ConfirmDialog(message: String, action: String, onCancel: () -> Unit,
             }
         }
     }
+}
+
+/**
+ * The rail's Build tab. On desktop the site keeps the project page and shows the Build chat in the right column
+ * (`useFeedEditAction`: `navigate(project, {state:{sidebarTab:"project/build", pinSidebar:true}})`); only mobile goes to `/edit`.
+ */
+@Composable
+private fun BuildSidebar(projectId: String, version: Int, services: AppServices) {
+    val scope = rememberCoroutineScope()
+    var info by remember(projectId) { mutableStateOf<BuilderInfo?>(null) }
+    var tab by remember(projectId) { mutableStateOf("build") }
+    LaunchedEffect(projectId) {
+        runCatching { services.api.builderSession(projectId, version) }
+            .onSuccess { info = it }
+            .onFailure { services.showToast("Couldn't start the builder"); services.projectTab = "comments" }
+    }
+    val i = info ?: return
+    val chat = remember(i) { BuilderChat(services.api, scope, i) }
+    androidx.compose.runtime.DisposableEffect(chat) { chat.start(); onDispose { chat.stop() } }
+    LaunchedEffect(chat) { chat.adopt(version) }
+    BuilderPanel(chat, services, tab) { tab = it }
 }

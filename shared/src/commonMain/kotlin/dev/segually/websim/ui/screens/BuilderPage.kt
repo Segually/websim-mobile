@@ -115,7 +115,7 @@ private fun PreviewPlaceholder(chat: BuilderChat) {
 }
 
 @Composable
-private fun BuilderPanel(chat: BuilderChat, services: AppServices, tab: String, setTab: (String) -> Unit) {
+internal fun BuilderPanel(chat: BuilderChat, services: AppServices, tab: String, setTab: (String) -> Unit) {
     val c = WsTheme.colors
     val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
     val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFD4D4D8)
@@ -135,14 +135,15 @@ private fun BuilderPanel(chat: BuilderChat, services: AppServices, tab: String, 
             val entry = services.projectCache[chat.info.projectId]
             var posted by remember(chat) { mutableStateOf(false) }
             var sheet by remember(chat) { mutableStateOf(false) }
-            val isPosted = posted || entry?.project?.posted == true
-            BasicText(if (isPosted) "posted" else if (chat.version > 1 || chat.messages.any { it is ChatMsg.Tool }) "live" else "draft", style = wsText(12f, 16f, 400, grey))
+            val everPosted = entry?.project?.let { it.posted || it.lastPostedVersion != null } == true
+            val isPosted = posted
+            BasicText(if (chat.version > 1 || chat.messages.any { it is ChatMsg.Tool } || everPosted) "live" else "draft", style = wsText(12f, 16f, 400, grey))
             Box(Modifier.weight(1f))
             val canPost = !isPosted && chat.version > 1
-            BasicText(if (isPosted) "Posted" else "Post", modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (canPost) Color(0xFF3B82F6) else Color(0xFF93C5FD)).tapNoRipple { if (canPost) sheet = true }.padding(horizontal = 14.dp, vertical = 8.dp), style = wsText(14f, 20f, 500, Color.White))
+            BasicText(if (isPosted) "Posted" else if (everPosted) "Post update" else "Post", modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (canPost) Color(0xFF3B82F6) else Color(0xFF93C5FD)).tapNoRipple { if (canPost) sheet = true }.padding(horizontal = 14.dp, vertical = 8.dp), style = wsText(14f, 20f, 500, Color.White))
             if (sheet) PostSheet(chat, services, onDone = { posted = true; sheet = false }, onDismiss = { sheet = false })
         }
-        if (tab == "history") HistoryPane(chat, services, setTab) else ChatPane(chat)
+        if (tab == "history") { Box(Modifier.weight(1f).fillMaxWidth()) { HistoryPane(chat, services, setTab) }; ChatComposer(chat) } else ChatPane(chat)
     }
 }
 
@@ -188,7 +189,6 @@ private fun ChatPane(chat: BuilderChat) {
     val c = WsTheme.colors
     val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
     val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB)
-    var draft by remember { mutableStateOf("") }
     val list = rememberLazyListState()
     LaunchedEffect(chat.messages.size, chat.messages.lastOrNull()) { if (chat.messages.isNotEmpty()) list.animateScrollToItem(chat.messages.lastIndex) }
     Column(Modifier.fillMaxSize()) {
@@ -222,20 +222,29 @@ private fun ChatPane(chat: BuilderChat) {
             }
         }
         chat.error?.let { BasicText(it, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = wsText(12f, 16f, 400, Color(0xFFEF4444))) }
-        val send = { if (draft.isNotBlank()) { chat.send(draft.trim()); draft = "" } }
-        Column(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF1F1F1F) else Color.White).border(1.dp, line, RoundedCornerShape(12.dp))) {
-            Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp, vertical = 12.dp)) {
-                if (draft.isEmpty()) BasicText(if (chat.messages.any { it is ChatMsg.Tool }) "What would you like to change?" else "What would you like to build?", style = wsText(16f, 24f, 400, c.placeholder))
-                BasicTextField(draft, { draft = it }, textStyle = wsText(16f, 24f, 400, c.text), cursorBrush = SolidColor(c.text), modifier = Modifier.fillMaxSize())
-            }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                LucideIcon(Lucide.Paperclip, 14.dp, grey)
-                BasicText("Attach files", style = wsText(12f, 16f, 400, grey))
-                Box(Modifier.weight(1f))
-                BasicText("Websim Agent", style = wsText(12f, 16f, 400, grey))
-                val can = draft.isNotBlank() && !chat.busy && chat.connected
-                BasicText(if (chat.busy) "…" else "Send", modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (can) Color(0xFF3E63DD) else Color(0xFF9CA3AF)).tapNoRipple { if (can) send() }.padding(horizontal = 10.dp, vertical = 4.dp), style = wsText(12f, 16f, 500, Color.White))
-            }
+        ChatComposer(chat)
+    }
+}
+
+@Composable
+private fun ChatComposer(chat: BuilderChat) {
+    val c = WsTheme.colors
+    val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
+    val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB)
+    var draft by remember { mutableStateOf("") }
+    val send = { if (draft.isNotBlank()) { chat.send(draft.trim()); draft = "" } }
+    Column(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF1F1F1F) else Color.White).border(1.dp, line, RoundedCornerShape(12.dp))) {
+        Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp, vertical = 12.dp)) {
+            if (draft.isEmpty()) BasicText(if (chat.messages.any { it is ChatMsg.Tool }) "What would you like to change?" else "What would you like to build?", style = wsText(16f, 24f, 400, c.placeholder))
+            BasicTextField(draft, { draft = it }, textStyle = wsText(16f, 24f, 400, c.text), cursorBrush = SolidColor(c.text), modifier = Modifier.fillMaxSize())
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            LucideIcon(Lucide.Paperclip, 14.dp, grey)
+            BasicText("Attach files", style = wsText(12f, 16f, 400, grey))
+            Box(Modifier.weight(1f))
+            BasicText("Websim Agent", style = wsText(12f, 16f, 400, grey))
+            val can = draft.isNotBlank() && !chat.busy && chat.connected
+            BasicText(if (chat.busy) "…" else "Send", modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (can) Color(0xFF3E63DD) else Color(0xFF9CA3AF)).tapNoRipple { if (can) send() }.padding(horizontal = 10.dp, vertical = 4.dp), style = wsText(12f, 16f, 500, Color.White))
         }
     }
 }

@@ -33,6 +33,7 @@ data class ApiProject(
     val stats: ApiStats = ApiStats(),
     val thumbnail: ApiThumbnail? = null,
     val posted: Boolean = false,
+    @SerialName("last_posted_version") val lastPostedVersion: Int? = null,
     val description: String? = null,
     @SerialName("generated_description") val generatedDescription: String? = null,
     @SerialName("current_version") val currentVersion: Int? = null,
