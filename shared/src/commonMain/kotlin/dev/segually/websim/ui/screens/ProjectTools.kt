@@ -195,7 +195,7 @@ internal fun ProjectSidebarTab(tab: String, entry: ProjectEntry, services: AppSe
             "history" -> HistoryPane(chat, services) { services.projectTab = "source"; services.visitedTabs += "source" }
             "assets", "source" -> AssetsPane(chat, services)
             "settings" -> ProjectSettingsPane(chat, services) { services.openProject = null }
-            "stats" -> ProjectStatsPane(p.id, services)
+            "stats" -> ProjectStatsPane(p.id, p.stats.views, services)
             "database" -> ProjectDatabasePane(p.id, p.title, services)
             "build" -> BuildSidebar(p.id, version, services)
         }

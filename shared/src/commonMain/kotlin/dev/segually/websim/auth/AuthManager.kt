@@ -195,9 +195,10 @@ class AuthManager(
         http.webSocket(urlString = url, request = { header(HttpHeaders.Origin, "https://websim.com") }, block = block)
     }
 
-    suspend fun api(method: io.ktor.http.HttpMethod, path: String, query: Map<String, String> = emptyMap(), body: String? = null): ApiResponse {
+    /** [version] picks the API generation: the site's project analytics lives only under `/api/v2`. */
+    suspend fun api(method: io.ktor.http.HttpMethod, path: String, query: Map<String, String> = emptyMap(), body: String? = null, version: String = "v1"): ApiResponse {
         suspend fun once(token: String?): ApiResponse {
-            val r = http.request("$apiOrigin/api/v1$path") {
+            val r = http.request("$apiOrigin/api/$version$path") {
                 this.method = method
                 query.forEach { (k, v) -> parameter(k, v) }
                 header(HttpHeaders.Accept, "application/json")

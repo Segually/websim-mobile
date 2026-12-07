@@ -221,7 +221,7 @@ private fun DesktopProject(entry: ProjectEntry, services: AppServices, like: Lik
         }
         if (services.projectTab != null) Box(Modifier.width(1.dp).fillMaxHeight().background(line))
         if (services.projectTab != null) Column(Modifier.width(399.dp).fillMaxHeight().background(sidebarBg)) {
-            val showHeader = services.projectTab == "comments" || services.projectTab == null
+            val showHeader = services.projectTab == "comments" || services.projectTab == null || services.projectTab == "stats"
             if (showHeader) Column(Modifier.fillMaxWidth().background(headerBg).padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                     UserAvatarImage(services.images, p.createdBy?.avatarUrl, 40.dp, Modifier.tapNoRipple { services.openProfileOf(p.createdBy?.username) })

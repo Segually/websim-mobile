@@ -47,11 +47,14 @@ class DesktopWebLogin : ExternalBrowser {
                     f.contentPane.revalidate(); f.contentPane.repaint()
                 }
             }
+            var loaded = false
+            val env = "session=${System.getenv("XDG_SESSION_TYPE")} display=${System.getenv("DISPLAY")} wayland=${System.getenv("WAYLAND_DISPLAY")} java=${System.getProperty("java.version")}"
+            javax.swing.Timer(15000) { if (!loaded && !done) fail("nothing was drawn within 15 seconds ($env).") }.apply { isRepeats = false; start() }
             Platform.runLater {
-                val view = try { WebView() } catch (t: Throwable) { fail("the embedded browser (JavaFX WebView) failed to start: ${t}"); return@runLater }
+                val view = try { WebView() } catch (t: Throwable) { fail("the embedded browser (JavaFX WebView) failed to start: ${t} ($env)"); return@runLater }
                 val engine = view.engine
                 engine.loadWorker.exceptionProperty().addListener { _, _, e -> if (e != null && !done) System.err.println("websim login: load error: $e") }
-                engine.loadWorker.stateProperty().addListener { _, _, st -> if (st == javafx.concurrent.Worker.State.FAILED && !done) fail("the page failed to load (${engine.loadWorker.exception ?: "no details"}). Check your internet connection.") }
+                engine.loadWorker.stateProperty().addListener { _, _, st -> if (st == javafx.concurrent.Worker.State.RUNNING || st == javafx.concurrent.Worker.State.SUCCEEDED) loaded = true; if (st == javafx.concurrent.Worker.State.FAILED && !done) fail("the page failed to load (${engine.loadWorker.exception ?: "no details"}). Check your internet connection.") }
                 // Google refuses sign-in from embedded browsers that say so; present as regular desktop Chrome.
                 engine.userAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
                 engine.locationProperty().addListener { _, _, loc ->

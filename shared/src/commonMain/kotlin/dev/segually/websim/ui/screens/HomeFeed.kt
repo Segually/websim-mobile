@@ -21,10 +21,11 @@ import kotlinx.coroutines.flow.collect
 class HomeFeedState(private val services: AppServices, private val scope: CoroutineScope, private val mobile: Boolean) {
     var tab by mutableIntStateOf(0); private set
     var query by mutableStateOf(""); private set
-    var feed by mutableStateOf(build(FeedTab.Hot, "")); private set
-    private var applied = ""
+    // Declared before `feed`: build() reads it during construction.
     /** The Top chip's time range: day, week, month or all (the site defaults to month). */
     var range by mutableStateOf("month"); private set
+    var feed by mutableStateOf(build(FeedTab.Hot, "")); private set
+    private var applied = ""
 
     init { feed.loadMore() }
 
