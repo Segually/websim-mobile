@@ -71,6 +71,8 @@ internal class ComposerExtras(
     val tipTarget: String,
     val allowPoll: Boolean,
     val services: AppServices,
+    /** The site's `showTipButton` (false on the feed's "What's happening?" box). */
+    val showTip: Boolean = true,
 )
 
 private const val MIN_TIP = 10
@@ -106,7 +108,7 @@ internal fun CommentComposer(
     var confirm by remember { mutableStateOf(false) }
     val poll = pollQuestion != null
     val shape = RoundedCornerShape(6.dp)
-    val tipEnabled = extras != null && !poll
+    val tipEnabled = extras != null && extras.showTip && !poll
     LaunchedEffect(tipOpen) { if (tipOpen && extras != null) { extras.services.peek<dev.segually.websim.data.Balances>("balances")?.let { balance = it.credit + it.subscriptionCredit }; extras.services.fetchCached("balances") { extras.services.api.balances() }?.let { balance = it.credit + it.subscriptionCredit } } }
 
     val expanded = focused || text.isNotEmpty() || attachments.isNotEmpty() || poll || tipOpen
@@ -191,7 +193,7 @@ internal fun CommentComposer(
                         if (uploading) LucideIcon(Lucide.Loader, 16.dp, tone(dark)) else LucideIcon(Lucide.LucideImage, 16.dp, tone(dark))
                     }
                     if (extras.allowPoll) ToolButton(btn, poll, true, { if (poll) pollQuestion = null else { pollQuestion = ""; tip = 0; tipOpen = false } }) { LucideIcon(Lucide.ChartBar, 16.dp, if (poll) Color.White else tone(dark)) }
-                    if (!poll) ToolButton(btn, tipOpen, true, { if (tipOpen) tip = 0; tipOpen = !tipOpen }) { BasicText("♦".plainGlyphs(), style = wsText(16f, 16f, 400, if (tipOpen) Color.White else tone(dark))) }
+                    if (!poll && extras.showTip) ToolButton(btn, tipOpen, true, { if (tipOpen) tip = 0; tipOpen = !tipOpen }) { BasicText("♦".plainGlyphs(), style = wsText(16f, 16f, 400, if (tipOpen) Color.White else tone(dark))) }
                 }
                 Spacer(Modifier.weight(1f))
                 Box(Modifier.height(btn).clip(RoundedCornerShape(4.5.dp)).tapNoRipple { reset(); onDone() }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {

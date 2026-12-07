@@ -204,7 +204,7 @@ private fun Composer(account: AccountUi, mobile: Boolean, state: FeedPostsState,
                 val ok = runCatching { services.api.postFeed(text.trim()) }.onSuccess { state.prepend(it); services.showToast("Post created!") }.onFailure { services.showToast("Failed to create post. Please try again.") }.isSuccess
                 busy = false
                 ok
-            }, label = "Post", bare = true, textSize = 20f)
+            }, label = "Post", bare = true, textSize = 20f, extras = ComposerExtras(dev.segually.websim.data.FEED_PROJECT_ID, 1, "", allowPoll = false, services = services, showTip = false)) // site: M0 projectId = feed project, projectVersion 1, showTipButton false
         }
     }
 }

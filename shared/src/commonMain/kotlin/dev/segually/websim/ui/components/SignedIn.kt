@@ -56,6 +56,8 @@ import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.Star
 import com.composables.icons.lucide.Trophy
 import com.composables.icons.lucide.TrendingUp
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import dev.segually.websim.theme.WsRadius
 import dev.segually.websim.theme.WsTheme
 import dev.segually.websim.theme.signedIn
@@ -63,17 +65,23 @@ import dev.segually.websim.theme.wsText
 import dev.segually.websim.ui.LucideIcon
 import dev.segually.websim.ui.WsIcons
 
-fun Modifier.tapNoRipple(onClick: () -> Unit): Modifier = composed {
-    // Dim at once on press so every tap answers before its action completes. Big surfaces (scrims, dialogs that swallow taps) stay still.
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    var small by remember { mutableStateOf(true) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    val alpha by animateFloatAsState(if (pressed && small) 0.55f else 1f, tween(if (pressed) 40 else 140))
-    this.onSizeChanged { small = it.width * it.height < with(density) { (180.dp.toPx() * 180.dp.toPx()).toInt() * 3 } }
-        .graphicsLayer { this.alpha = alpha }
-        .clickable(interactionSource = source, indication = null, onClick = onClick)
+fun Modifier.tapNoRipple(onClick: () -> Unit): Modifier = clickable(interactionSource = null, indication = null, onClick = onClick)
+
+/** The site's Tailwind easing, `cubic-bezier(0.4, 0, 0.2, 1)`. */
+val SiteEase = androidx.compose.animation.core.CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
+
+/** Pointer-hover state for a control (always false on touch). [ms] is the site's `transition-*` duration: 150 for `transition-colors`, 200 for `duration-200`, 0 where the site has none. */
+class SiteHover(val source: androidx.compose.foundation.interaction.MutableInteractionSource, val hovered: Boolean, val ms: Int) {
+    @Composable fun color(rest: Color, hover: Color): Color = androidx.compose.animation.animateColorAsState(if (hovered) hover else rest, tween(ms, easing = SiteEase)).value
 }
+
+@Composable fun rememberSiteHover(ms: Int = 150): SiteHover {
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    return SiteHover(source, hovered, ms)
+}
+
+fun Modifier.siteHover(h: SiteHover): Modifier = hoverable(h.source)
 
 /** Loads the signed-in user's profile picture through [load]; null until it arrives. */
 @Composable
@@ -119,9 +127,11 @@ fun SegmentedControl(
         )
         Row {
             listOf(Lucide.House to "Home", Lucide.Newspaper to "Feed").forEachIndexed { i, (icon, label) ->
-                val color = if (i == selected) s.segActive else s.segInactive
+                val hv = rememberSiteHover()
+                val dk = WsTheme.colors.dark
+                val color = if (i == selected) s.segActive else hv.color(s.segInactive, if (dk) Color(0xFFE5E7EB) else Color(0xFF1F2937)) // site: hover:text-gray-200 / dark:… gray-800
                 Row(
-                    Modifier.size(itemW, itemH).tapNoRipple { onSelect(i) },
+                    Modifier.size(itemW, itemH).siteHover(hv).tapNoRipple { onSelect(i) },
                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -147,8 +157,10 @@ val FeedChips = listOf(
 @Composable
 fun FilterChip(chip: Chip, selected: Boolean, live: Boolean = false, suffix: String? = null, onClick: () -> Unit) {
     val s = WsTheme.signedIn
+    val hv = rememberSiteHover()
+    val chipHover = hv.color(s.chipBg, if (WsTheme.colors.dark) Color(0xFF404040) else Color(0xFFE5E7EB)) // site: hover:bg-neutral-700 / hover:bg-gray-200
     Row(
-        Modifier.height(32.dp).clip(CircleShape).background(if (selected) s.chipSelBg else s.chipBg)
+        Modifier.height(32.dp).clip(CircleShape).siteHover(hv).background(if (selected) s.chipSelBg else chipHover)
             .border(1.dp, if (selected) s.chipSelBorder else s.chipBorder, CircleShape)
             .tapNoRipple(onClick).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),

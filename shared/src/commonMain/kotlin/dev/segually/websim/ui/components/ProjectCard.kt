@@ -24,6 +24,16 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.graphicsLayer
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.ThumbsUp
+import com.composables.icons.lucide.ThumbsDown
+import com.composables.icons.lucide.Undo2
+import dev.segually.websim.ui.components.siteHover
+import dev.segually.websim.ui.components.tapNoRipple
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import dev.segually.websim.data.ImageLoader
 import dev.segually.websim.data.ProjectEntry
 import dev.segually.websim.data.compactCount
@@ -65,6 +75,8 @@ fun ProjectCardThumb(
     showStats: Boolean = true,
     radius: Dp = WsRadius.Card,
     borderColor: Color = Color.Unspecified,
+    extraLikes: Int = 0,
+    overlay: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit = {},
 ) {
     val c = WsTheme.colors
     val shape = RoundedCornerShape(radius)
@@ -76,8 +88,64 @@ fun ProjectCardThumb(
         }
         if (showStats) {
             val s = entry.project?.stats
-            if (s != null) RealStatPill(s.views, s.likes, Modifier.align(Alignment.BottomEnd).padding(5.dp))
+            if (s != null) RealStatPill(s.views, s.likes + extraLikes, Modifier.align(Alignment.BottomEnd).padding(5.dp))
         }
+        overlay()
+    }
+}
+
+/**
+ * The desktop feed card (site `P0e`): the thumbnail's border turns blue while the card is hovered (`group-hover/land:border-blue-400 dark:…blue-500`,
+ * `transition-colors`), and a "More like this / Less like this" pill shows bottom-left on hover (always while voted). "Less like this" covers the thumbnail with an Undo.
+ */
+@Composable
+fun FeedCard(entry: ProjectEntry, services: dev.segually.websim.data.AppServices, thumbModifier: Modifier, modifier: Modifier = Modifier) {
+    val c = WsTheme.colors
+    val p = entry.project ?: return
+    val hv = dev.segually.websim.ui.components.rememberSiteHover()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var vote by androidx.compose.runtime.remember(p.id) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var pending by androidx.compose.runtime.remember(p.id) { androidx.compose.runtime.mutableStateOf(false) }
+    val border = hv.color(c.thumbBorder, if (c.dark) Color(0xFF3B82F6) else Color(0xFF60A5FA))
+    fun cast(to: String) {
+        if (pending) return
+        val before = vote
+        val next = if (before == to) null else to
+        vote = next; pending = true
+        scope.launch {
+            val ok = runCatching {
+                val site = entry.site?.id; val v = entry.revision?.version
+                if (next == null) { if (to == "up") services.api.setLiked(p.id, false, site, v, false) else services.api.setDisliked(p.id, false, site, v, false) }
+                else if (to == "up") services.api.setLiked(p.id, true, site, v, false) else services.api.setDisliked(p.id, true, site, v, false)
+            }.isSuccess
+            if (!ok) vote = before
+            pending = false
+        }
+    }
+    Column(modifier.siteHover(hv)) {
+        ProjectCardThumb(entry, services.images, thumbModifier, borderColor = border, extraLikes = if (vote == "up") 1 else 0) {
+            if (vote == "down") Column(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.7f)), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
+                BasicText("Less like this", style = wsText(14f, 20f, 600, Color.White))
+                val uh = dev.segually.websim.ui.components.rememberSiteHover()
+                Row(Modifier.siteHover(uh).tapNoRipple { cast("down") }, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val ink = uh.color(Color.White.copy(alpha = 0.7f), Color.White)
+                    LucideIcon(Lucide.Undo2, 13.dp, ink)
+                    BasicText("Undo", style = wsText(12f, 16f, 500, ink))
+                }
+            }
+            val shown by androidx.compose.animation.core.animateFloatAsState(if (vote != null || hv.hovered) 1f else 0f, androidx.compose.animation.core.tween(150, easing = dev.segually.websim.ui.components.SiteEase))
+            Row(Modifier.align(Alignment.BottomStart).padding(4.dp).graphicsLayer { alpha = shown }.clip(CircleShape).background(Color.Black.copy(alpha = 0.65f)), verticalAlignment = Alignment.CenterVertically) {
+                val up = dev.segually.websim.ui.components.rememberSiteHover(); val down = dev.segually.websim.ui.components.rememberSiteHover()
+                Box(Modifier.siteHover(up).tapNoRipple { cast("up") }.padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)) {
+                    LucideIcon(Lucide.ThumbsUp, 13.dp, if (vote == "up") Color(0xFF60A5FA) else up.color(Color.White, Color(0xFF60A5FA)), filled = vote == "up")
+                }
+                Box(Modifier.size(1.dp, 12.dp).background(Color.White.copy(alpha = 0.25f)))
+                Box(Modifier.siteHover(down).tapNoRipple { cast("down") }.padding(start = 6.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)) {
+                    LucideIcon(Lucide.ThumbsDown, 13.dp, if (vote == "down") Color(0xFFF87171) else down.color(Color.White, Color(0xFFF87171)), filled = vote == "down")
+                }
+            }
+        }
+        RealCaption(entry, services.images, compact = false)
     }
 }
 

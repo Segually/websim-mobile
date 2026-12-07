@@ -1,5 +1,15 @@
 package dev.segually.websim.desktop
 
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.isCtrlPressed as isKeyCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -115,6 +125,7 @@ private class DesktopPlatform(override val background: DesktopBackground, overri
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 fun main() {
     val background = DesktopBackground()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -144,7 +155,30 @@ fun main() {
             state = rememberWindowState(size = DpSize(412.dp, 915.dp)),
         ) {
             focused = LocalWindowInfo.current.isWindowFocused
-            App(auth)
+            // Ctrl + scroll (and Ctrl +/-/0) scales the whole interface, stepping through the same zoom levels as a browser.
+            var zoom by remember { mutableStateOf(1f) }
+            val steps = remember { listOf(0.5f, 0.67f, 0.75f, 0.8f, 0.9f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f) }
+            fun step(dir: Int) { val i = steps.indexOfFirst { it >= zoom - 0.001f }.coerceAtLeast(0); zoom = steps[(i + dir).coerceIn(0, steps.lastIndex)] }
+            val base = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density * zoom, base.fontScale)) {
+                androidx.compose.foundation.layout.Box(
+                    androidx.compose.ui.Modifier
+                        .onPreviewKeyEvent { e ->
+                            if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.isKeyCtrlPressed) when (e.key) {
+                                androidx.compose.ui.input.key.Key.Equals, androidx.compose.ui.input.key.Key.Plus, androidx.compose.ui.input.key.Key.NumPadAdd -> { step(1); true }
+                                androidx.compose.ui.input.key.Key.Minus, androidx.compose.ui.input.key.Key.NumPadSubtract -> { step(-1); true }
+                                androidx.compose.ui.input.key.Key.Zero, androidx.compose.ui.input.key.Key.NumPad0 -> { zoom = 1f; true }
+                                else -> false
+                            } else false
+                        }
+                        .onPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Scroll, androidx.compose.ui.input.pointer.PointerEventPass.Initial) { ev ->
+                            if (ev.keyboardModifiers.isCtrlPressed) {
+                                val dy = ev.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                                if (dy != 0f) { step(if (dy < 0) 1 else -1); ev.changes.forEach { it.consume() } }
+                            }
+                        },
+                ) { App(auth) }
+            }
         }
     }
 }

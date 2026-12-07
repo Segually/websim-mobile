@@ -103,7 +103,15 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
             async { runCatching { api.publicHot(false, 0) }.onSuccess { images.prefetchProjects(it.items) } },
             async { fetchCached("balances") { api.balances() } },
             async { fetchCached("rewards") { api.rewards() } },
-            async { fetchCached("notifications") { api.notifications(null) } },
+            async {
+                // The panel's rows show the project and the people involved: have both (and their pictures) ready.
+                fetchCached("notifications") { api.notifications(null) }?.data?.map { it.notification }?.let { ns ->
+                    kotlinx.coroutines.coroutineScope {
+                        ns.mapNotNull { it.projectId }.distinct().forEach { id -> launch { ensureProject(id); projectCache[id]?.let { images.prefetchProjects(listOf(it)) } } }
+                        ns.flatMap { it.usernames.orEmpty() }.distinct().forEach { u -> launch { ensureUser(u); userCache[u]?.avatarUrl?.let { images.prefetch(images.avatarUrl(it)) } } }
+                    }
+                }
+            },
             async { fetchCached("planData") { api.planData() } },
             async { fetchCached("identities") { api.identities() } },
             async { fetchCached("integrations") { api.integrationStatus() } },

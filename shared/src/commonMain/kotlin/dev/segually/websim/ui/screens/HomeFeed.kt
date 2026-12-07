@@ -15,6 +15,7 @@ import dev.segually.websim.data.FeedTab
 import dev.segually.websim.data.PagedFeed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.collect
 
 /** Which feed the home screen shows: one of the tabs, or search results while a query is typed. */
@@ -27,7 +28,20 @@ class HomeFeedState(private val services: AppServices, private val scope: Corout
     var feed by mutableStateOf(build(FeedTab.Hot, "")); private set
     private var applied = ""
 
-    init { feed.loadMore() }
+    init {
+        feed.loadMore()
+        // Every other tab's first page (and its images) is fetched now, so switching chips shows it at once.
+        FeedTab.entries.forEach { t ->
+            if (t == FeedTab.Hot) return@forEach
+            val key = "${services.me}:home:${t.name}:$mobile:$range"
+            if (dev.segually.websim.data.FeedCache.get(key) == null) scope.launch {
+                runCatching { services.api.feed(t, mobile, 0, range) }.onSuccess { page ->
+                    dev.segually.websim.data.FeedCache.put(key, page)
+                    dev.segually.websim.data.Prefetch.projects?.invoke(page.items)
+                }
+            }
+        }
+    }
 
     private fun build(tab: FeedTab, q: String) = PagedFeed(scope, if (q.isBlank()) "${services.me}:home:${tab.name}:$mobile:$range" else null) { cursor ->
         val offset = cursor?.toInt() ?: 0

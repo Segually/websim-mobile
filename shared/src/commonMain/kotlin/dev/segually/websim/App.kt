@@ -84,6 +84,9 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
 
     BoxWithConstraints(Modifier.fillMaxSize().background(WsTheme.colors.page)) {
         val landscape = maxWidth > maxHeight
+        // Layers stack home < builder < profile < project < page. A lower layer's native video panels would draw through the layers above, so they stand down.
+        val hasBuilder = services.builder != null; val hasProfile = services.openProfile != null; val hasProject = services.openProject != null; val hasPage = services.openPage != null
+        androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.screens.LocalVideoCovered provides (hasBuilder || hasProfile || hasProject || hasPage)) {
         if (landscape && account != null) {
             SignedInDesktop(
                 width = maxWidth,
@@ -125,20 +128,28 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
             )
         }
 
+        }
+
         services.builder?.let { info ->
-            Box(Modifier.fillMaxSize().blockInput()) {
+            Box(Modifier.fillMaxSize().padding(end = if (landscape && state is AuthState.SignedIn) 60.dp else 0.dp).blockInput()) {
+                androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.screens.LocalVideoCovered provides (hasProfile || hasProject || hasPage)) {
                 dev.segually.websim.ui.screens.BuilderPage(info, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.builder = null }
+                }
             }
         }
 
         services.openProfile?.let { name ->
             Box(Modifier.fillMaxSize().padding(end = if (landscape && state is AuthState.SignedIn) 60.dp else 0.dp).blockInput()) {
+                androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.screens.LocalVideoCovered provides (hasProject || hasPage)) {
                 dev.segually.websim.ui.screens.ProfilePage(name, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.openProfile = null }
+                }
             }
         }
         services.openProject?.let { open ->
             Box(Modifier.fillMaxSize().padding(end = if (landscape && state is AuthState.SignedIn) 60.dp else 0.dp).blockInput()) {
+                androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.screens.LocalVideoCovered provides hasPage) {
                 dev.segually.websim.ui.screens.ProjectPage(open, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.openProject = null }
+                }
             }
         }
 

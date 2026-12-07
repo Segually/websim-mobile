@@ -73,6 +73,9 @@ internal fun CommentVideo(url: String, services: AppServices) {
     }
 }
 
+/** True while another full-screen layer is drawn over this one: native video panels would show through it. */
+val LocalVideoCovered = androidx.compose.runtime.compositionLocalOf { false }
+
 @Composable
 private fun Player(url: String, services: AppServices, state: VideoState, surface: dev.segually.websim.platform.VideoSurface?, full: Boolean, onFullscreen: () -> Unit) {
     var hover by remember { mutableStateOf(false) }
@@ -93,7 +96,8 @@ private fun Player(url: String, services: AppServices, state: VideoState, surfac
             .pointerInput(Unit) { awaitPointerEventScope { while (true) { val e = awaitPointerEvent(); if (e.type == PointerEventType.Enter || e.type == PointerEventType.Move) hover = true else if (e.type == PointerEventType.Exit) hover = false } } }
             .pointerInput(Unit) { detectTapGestures { lastTouch = System_now(); toggle() } },
     ) {
-        if (surface != null && !state.failed) surface.Render(url, state, Modifier.fillMaxSize())
+        if (LocalVideoCovered.current) Box(Modifier.fillMaxSize())
+        else if (surface != null && !state.failed) surface.Render(url, state, Modifier.fillMaxSize())
         else BasicText("Can't play this video here", modifier = Modifier.align(Alignment.Center), style = wsText(13f, 18f, 400, Color.White))
         if (show) {
             Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -4,6 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.background
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.SwingPanel
 import dev.segually.websim.platform.VideoState
@@ -26,6 +29,11 @@ object DesktopVideoSurface : VideoSurface {
     override fun Render(url: String, state: VideoState, modifier: Modifier) {
         class Holder { var player: MediaPlayer? = null; var view: MediaView? = null }
         val h = remember(url) { Holder() }
+        // A SwingPanel created while a lazy list is measuring re-enters layout ("performMeasureAndLayout called during measure layout"),
+        // so it is mounted one frame after composition instead, outside the layout pass.
+        var mounted by remember(url) { androidx.compose.runtime.mutableStateOf(false) }
+        LaunchedEffect(url) { androidx.compose.runtime.withFrameNanos { }; mounted = true }
+        if (!mounted) { androidx.compose.foundation.layout.Box(modifier.background(androidx.compose.ui.graphics.Color.Black)); return }
         SwingPanel(modifier = modifier, background = androidx.compose.ui.graphics.Color.Black, factory = {
             JFXPanel().also { panel ->
                 panel.background = Color.BLACK

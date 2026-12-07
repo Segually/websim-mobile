@@ -78,6 +78,15 @@ import dev.segually.websim.ui.components.SearchPill
 import dev.segually.websim.ui.components.SegmentedControl
 import dev.segually.websim.ui.components.Wordmark
 import dev.segually.websim.ui.components.tapNoRipple
+import dev.segually.websim.ui.components.siteHover
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import org.jetbrains.compose.resources.painterResource
 
 /** What the signed-in screens need from the account. */
@@ -86,8 +95,15 @@ class AccountUi(val username: String, val avatar: ImageBitmap?, val onLogout: ()
 @Composable
 private fun RailButton(icon: ImageVector, size: Dp = 44.dp, iconSize: Dp = 20.dp, onClick: (() -> Unit)? = null, active: Boolean = false, badge: @Composable BoxScope.() -> Unit = {}, content: @Composable (() -> Unit)? = null) {
     val s = WsTheme.signedIn
-    Box(Modifier.size(size).clip(RoundedCornerShape(WsRadius.Default)).then(if (active) Modifier.background(WsTheme.colors.navActiveBg) else Modifier).then(if (onClick != null) Modifier.tapNoRipple(onClick) else Modifier), contentAlignment = Alignment.Center) {
-        if (content != null) content() else LucideIcon(icon, iconSize, s.railIcon)
+    val dark = WsTheme.colors.dark
+    // Site: `hover:bg-gray-100 dark:hover:bg-[#242424]`, icon `text-gray-600 dark:text-white/60` -> `hover:text-gray-900 dark:hover:text-white/80`, `transition-all duration-200` (cubic-bezier .4,0,.2,1).
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val ease = tween<Color>(200, easing = androidx.compose.animation.core.CubicBezierEasing(0.4f, 0f, 0.2f, 1f))
+    val hoverBg by animateColorAsState(if (hovered && onClick != null) (if (dark) Color(0xFF242424) else Color(0xFFF3F4F6)) else Color.Transparent, ease)
+    val ink by animateColorAsState(if (hovered && onClick != null) (if (dark) Color.White.copy(alpha = 0.8f) else Color(0xFF111827)) else s.railIcon, ease)
+    Box(Modifier.size(size).clip(RoundedCornerShape(WsRadius.Default)).hoverable(source).then(if (active) Modifier.background(WsTheme.colors.navActiveBg) else Modifier.background(hoverBg)).then(if (onClick != null) Modifier.tapNoRipple(onClick) else Modifier), contentAlignment = Alignment.Center) {
+        if (content != null) content() else LucideIcon(icon, iconSize, ink)
         badge()
     }
 }
@@ -172,10 +188,7 @@ fun SignedInDesktop(
                     Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.TopCenter) {
                         Row(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             row.forEach { e ->
-                                Column(Modifier.weight(1f)) {
-                                    ProjectCardThumb(e, services.images, Modifier.tapNoRipple { services.openProject = e }.fillMaxWidth().aspectRatio(16 / 9f))
-                                    RealCaption(e, services.images, compact = false)
-                                }
+                                dev.segually.websim.ui.components.FeedCard(e, services, Modifier.tapNoRipple { services.openProject = e }.fillMaxWidth().aspectRatio(16 / 9f), Modifier.weight(1f))
                             }
                             repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                         }
@@ -200,7 +213,9 @@ fun SignedInDesktop(
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(48.dp).tapNoRipple { services.goHome(); panel = null }.padding(4.dp)) {
+                    val logoSrc = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    val logoScale by androidx.compose.animation.core.animateFloatAsState(if (logoSrc.collectIsHoveredAsState().value) 1.05f else 1f, tween(200, easing = androidx.compose.animation.core.CubicBezierEasing(0.4f, 0f, 0.2f, 1f))) // site: hover:scale-105 duration-200
+                    Box(Modifier.size(48.dp).graphicsLayer { scaleX = logoScale; scaleY = logoScale }.hoverable(logoSrc).tapNoRipple { services.goHome(); panel = null }.padding(4.dp)) {
                         Image(painterResource(Res.drawable.swirl), null, Modifier.fillMaxSize().clip(CircleShape))
                     }
                     RailButton(Lucide.Bell, onClick = { toggle(PanelKind.Notifications) }, active = panel == PanelKind.Notifications, badge = { services.unreadLabel?.let { CountBadge(it, 18.dp, Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-1).dp)) } })
@@ -213,7 +228,8 @@ fun SignedInDesktop(
                     RailButton(Lucide.Bell, onClick = { services.openPage = "credits" }, active = services.openPage == "credits", badge = { if (services.hasClaimable) CountBadge(null, 8.dp, Modifier.align(Alignment.TopEnd)) }, content = { LucideIcon(WsIcons.Credits, 20.dp, s.railIcon) })
                     RailButton(Lucide.MessageSquare, onClick = { feedbackOpen = true })
                     RailButton(Lucide.PanelRightOpen, onClick = { panel = if (panel != null) null else lastPanel }, active = panel != null)
-                    Box(Modifier.size(48.dp).tapNoRipple { menuOpen = !menuOpen }.padding(8.dp)) { ProfileAvatar(account.avatar, 32.dp) }
+                    val pv = dev.segually.websim.ui.components.rememberSiteHover(0)
+                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(4.8.dp)).siteHover(pv).background(pv.color(Color.Transparent, if (WsTheme.colors.dark) Color(0xFF262626) else Color(0xFFF3F4F6))).tapNoRipple { menuOpen = !menuOpen }.padding(8.dp)) { ProfileAvatar(account.avatar, 32.dp) } // site: rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800
                 }
             }
             }

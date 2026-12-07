@@ -431,6 +431,13 @@ class WebsimApi(private val auth: AuthManager) {
         if (!r.ok) throw ApiException(r.status, "Couldn't update like (${r.status})")
     }
 
+    /** `POST` (body `{site_id, project_version, isMobile}`) / `DELETE /project/:id/dislike` (204): the card's "Less like this" (site bundle). */
+    suspend fun setDisliked(projectId: String, disliked: Boolean, siteId: String?, version: Int?, mobile: Boolean) {
+        val body = if (disliked) buildJsonObject { put("site_id", siteId ?: ""); put("project_version", version ?: 0); put("isMobile", mobile) }.toString() else null
+        val r = auth.api(if (disliked) HttpMethod.Post else HttpMethod.Delete, "/project/$projectId/dislike", body = body)
+        if (!r.ok) throw ApiException(r.status, "Couldn't update dislike (${r.status})")
+    }
+
     /** `PUT /user/notifications` `{read: true}` — the site fires it when the notifications panel mounts with unread items. */
     suspend fun markAllRead() {
         val r = auth.api(HttpMethod.Put, "/user/notifications", body = """{"read":true}""")
