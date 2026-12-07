@@ -45,7 +45,6 @@ import dev.segually.websim.theme.wsText
 import dev.segually.websim.ui.LucideIcon
 import dev.segually.websim.ui.WsIcons
 import dev.segually.websim.ui.components.tapNoRipple
-import java.util.Locale
 
 /** The site's full pages reachable from the profile menu: `/dashboard/creator`, `/plan` and the Settings dialog. */
 @Composable
@@ -57,7 +56,7 @@ fun SitePage(page: String, services: AppServices, landscape: Boolean, topInset: 
     }
 }
 
-private fun num(n: Long): String = String.format(Locale.US, "%,d", n)
+private fun num(n: Long): String = n.toString().reversed().chunked(3).joinToString(",").reversed()
 
 @Composable
 private fun CreatorDashboard(services: AppServices, topInset: Dp, bottomInset: Dp, onClose: () -> Unit) {

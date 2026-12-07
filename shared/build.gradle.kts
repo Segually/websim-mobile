@@ -14,7 +14,9 @@ kotlin {
         androidResources { enable = true }
     }
 
-    // Future targets (iOS, desktop, ...) get added here.
+    jvm("desktop")
+
+    // Future targets (iOS, ...) get added here.
 
     sourceSets {
         commonMain.dependencies {
@@ -31,6 +33,11 @@ kotlin {
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.datetime)
             api(libs.ktor.client.core)
+        }
+        val desktopMain by getting
+        desktopMain.dependencies {
+            implementation(libs.ktor.client.cio)
+            implementation(libs.kotlinx.coroutines.swing)
         }
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)
