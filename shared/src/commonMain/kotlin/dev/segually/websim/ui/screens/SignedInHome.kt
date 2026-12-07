@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -149,7 +150,7 @@ fun SignedInDesktop(
                                         BasicText("|", style = wsText(16f, 24f, 400, c.placeholder))
                                         BasicText("Blog", style = wsText(14f, 20f, 400, s.blog))
                                         Spacer(Modifier.width(0.dp))
-                                        CreateButton()
+                                        CreateButton(onClick = { postScope.launch { services.startBuilder() } })
                                     }
                                 }
                             }
@@ -205,7 +206,7 @@ fun SignedInDesktop(
                     RailButton(Lucide.Bell, onClick = { toggle(PanelKind.Notifications) }, active = panel == PanelKind.Notifications, badge = { services.unreadLabel?.let { CountBadge(it, 18.dp, Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-1).dp)) } })
                     RailButton(Lucide.Heart, onClick = { toggle(PanelKind.Likes) }, active = panel == PanelKind.Likes)
                     RailButton(Lucide.Folder, onClick = { toggle(PanelKind.Projects) }, active = panel == PanelKind.Projects)
-                    RailButton(Lucide.Plus, size = 48.dp, iconSize = 24.dp)
+                    RailButton(Lucide.Plus, size = 48.dp, iconSize = 24.dp, onClick = { postScope.launch { services.startBuilder() } })
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     RailButton(Lucide.Bell, onClick = { services.openPage = "credits" }, active = services.openPage == "credits", badge = { CountBadge(null, 8.dp, Modifier.align(Alignment.TopEnd)) }, content = { LucideIcon(WsIcons.Credits, 20.dp, s.railIcon) })
@@ -323,7 +324,7 @@ fun SignedInMobile(
                 Row(Modifier.fillMaxWidth().height(56.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
                     NavButton(Lucide.House, active = mobileTab == null, onClick = { open(null) })
                     NavButton(Lucide.Folder, active = mobileTab == PanelKind.Projects, onClick = { open(PanelKind.Projects) })
-                    NavButton(Lucide.SquarePlus, active = false)
+                    NavButton(Lucide.SquarePlus, active = false, onClick = { postScope.launch { services.startBuilder() } })
                     NavButton(Lucide.Bell, active = mobileTab == PanelKind.Notifications, onClick = { open(PanelKind.Notifications) }, badge = { services.unreadLabel?.let { CountBadge(it, 16.dp, Modifier.align(Alignment.TopEnd).offset(x = (-8).dp, y = 8.dp)) } })
                     Box(Modifier.size(56.dp).tapNoRipple { menuOpen = !menuOpen }, contentAlignment = Alignment.Center) {
                         ProfileAvatar(account.avatar, 32.dp)

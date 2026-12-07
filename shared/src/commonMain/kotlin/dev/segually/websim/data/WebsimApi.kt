@@ -165,6 +165,8 @@ class WebsimApi(private val auth: AuthManager) {
         auth.playSound("https://${parts[0]}.c.websim.com/${parts.drop(2).joinToString("/")}?v=${parts[1]}")
     }
 
+    suspend fun linkIdentity(provider: dev.segually.websim.auth.AuthProvider): String? = auth.linkIdentity(provider)
+
     suspend fun identities(): List<String> = auth.identities()
 
     /** The Settings integration rows: `GET /openai/status`, `/tiktok/status` → `{connected}`, `/youtube/status` → `{hasAccess}`, `/builder/claude/status` → `{signed_in}`. */
@@ -173,6 +175,62 @@ class WebsimApi(private val auth: AuthManager) {
             ((kotlinx.serialization.json.Json.parseToJsonElement(auth.api(HttpMethod.Get, path).body) as? kotlinx.serialization.json.JsonObject)?.get(key) as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
         }.getOrDefault(false)
         return mapOf("chatgpt" to flag("/openai/status", "connected"), "tiktok" to flag("/tiktok/status", "connected"), "youtube" to flag("/youtube/status", "hasAccess"), "claude" to flag("/builder/claude/status", "signed_in"))
+    }
+
+    data class DeviceCode(val userCode: String, val deviceAuthId: String, val verificationUrl: String, val intervalSec: Int)
+
+    /** `POST /openai/login/start` → `{user_code, device_auth_id, verification_url, interval}` (verified live). */
+    suspend fun openaiStart(): DeviceCode {
+        val r = auth.api(HttpMethod.Post, "/openai/login/start", body = "{}")
+        if (r.status !in 200..299) throw ApiException(r.status, "Couldn't start the ChatGPT sign-in")
+        val o = kotlinx.serialization.json.Json.parseToJsonElement(r.body) as kotlinx.serialization.json.JsonObject
+        fun s(k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: ""
+        return DeviceCode(s("user_code"), s("device_auth_id"), s("verification_url"), s("interval").toIntOrNull() ?: 5)
+    }
+
+    /**
+     * Polls `auth.openai.com/api/accounts/deviceauth/token` like the site does, then `POST /openai/login/complete`.
+     * Returns the connected email/plan once the user approved the code, null while still pending.
+     */
+    suspend fun openaiPoll(code: DeviceCode): Pair<String?, String?>? {
+        val body = buildJsonObject { put("device_auth_id", code.deviceAuthId); put("user_code", code.userCode) }.toString()
+        val r = runCatching { auth.postExternal("https://auth.openai.com/api/accounts/deviceauth/token", body) }.getOrNull() ?: return null
+        if (r.status == 403 || r.status == 404 || r.status == 429 || r.status >= 500) return null
+        if (r.status !in 200..299) throw ApiException(r.status, "ChatGPT sign-in failed")
+        val t = kotlinx.serialization.json.Json.parseToJsonElement(r.body) as kotlinx.serialization.json.JsonObject
+        fun s(o: kotlinx.serialization.json.JsonObject, k: String) = (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.content
+        val done = auth.api(HttpMethod.Post, "/openai/login/complete", body = buildJsonObject {
+            put("user_code", code.userCode); put("authorization_code", s(t, "authorization_code") ?: ""); put("code_verifier", s(t, "code_verifier") ?: "")
+        }.toString())
+        if (done.status !in 200..299) throw ApiException(done.status, "ChatGPT sign-in failed")
+        val o = kotlinx.serialization.json.Json.parseToJsonElement(done.body) as kotlinx.serialization.json.JsonObject
+        if (s(o, "status") != "connected") throw ApiException(400, "That code expired — start the sign-in again.")
+        return s(o, "email") to s(o, "plan_type")
+    }
+
+    /** `POST /builder/claude/sign-out` (endpoint from the site bundle; not exercised live). */
+    suspend fun claudeSignOut() {
+        val r = auth.api(HttpMethod.Post, "/builder/claude/sign-out", body = "{}")
+        if (r.status !in 200..299) throw ApiException(r.status, "Failed to sign out of Claude")
+    }
+
+    /** `DELETE /auth/google/unlink` — what the site's YouTube disconnect calls (bundle only; not exercised live). */
+    suspend fun youtubeUnlink() {
+        val r = auth.api(HttpMethod.Delete, "/auth/google/unlink")
+        if (r.status != 200) throw ApiException(r.status, "Failed to disconnect YouTube")
+    }
+
+    suspend fun startTikTokConnect(): String? = auth.startTikTokConnect()
+
+    /** `DELETE /auth/tiktok/unlink` (bundle only). */
+    suspend fun tiktokUnlink() {
+        val r = auth.api(HttpMethod.Delete, "/auth/tiktok/unlink")
+        if (!r.ok) throw ApiException(r.status, "Failed to disconnect TikTok")
+    }
+
+    suspend fun openaiDisconnect() {
+        val r = auth.api(HttpMethod.Post, "/openai/disconnect", body = "{}")
+        if (r.status !in 200..299) throw ApiException(r.status, "Failed to disconnect ChatGPT")
     }
 
     suspend fun connectedApps(): List<ConnectedApp> = get<ConnectedAppsResponse>("/user/connected-apps").apps
@@ -270,6 +328,21 @@ class WebsimApi(private val auth: AuthManager) {
         return json.decodeFromString<PostEntry>(r.body).comment
     }
 
+    /**
+     * The builder's "Post" (read from the site's own requests): a `project_post` comment pinned to the revision,
+     * then `PATCH /projects/:id {posted: true, visibility: "public"}`.
+     */
+    suspend fun publishProject(projectId: String, text: String, revisionId: String, version: Int) {
+        val comment = buildJsonObject {
+            put("content", text); put("parent_comment_id", kotlinx.serialization.json.JsonNull); put("source", "comments")
+            put("data", buildJsonObject { put("type", "project_post"); put("project_revision_id", revisionId); put("project_id", projectId); put("project_version", version) })
+        }.toString()
+        val c = auth.api(HttpMethod.Post, "/projects/$projectId/comments", body = comment)
+        if (!c.ok) throw ApiException(c.status, "Couldn't post (${c.status})")
+        val p = auth.api(HttpMethod.Patch, "/projects/$projectId", body = buildJsonObject { put("posted", true); put("visibility", "public") }.toString())
+        if (!p.ok) throw ApiException(p.status, "Couldn't publish (${p.status})")
+    }
+
     /** `DELETE /projects/:id/comments/:cid` → 204 (verified live). */
     suspend fun deleteComment(projectId: String, commentId: String) {
         val r = auth.api(HttpMethod.Delete, "/projects/$projectId/comments/$commentId")
@@ -324,6 +397,104 @@ class WebsimApi(private val auth: AuthManager) {
         val r = auth.api(HttpMethod.Delete, "/projects/$projectId/subscription")
         if (!r.ok) throw ApiException(r.status, "Couldn't mute project (${r.status})")
     }
+
+    /** Create (`{}`), open (`projectId`+`version`) or remix (`remix = true`) through `POST /builder/sessions`. */
+    suspend fun builderSession(projectId: String? = null, version: Int? = null, remix: Boolean = false): BuilderInfo {
+        val body = buildJsonObject {
+            if (projectId != null) {
+                put("project_id", projectId); put("project_version", version ?: 1)
+                if (remix) put("remix", true) else put("version_picked", true)
+            }
+        }.toString()
+        val r = auth.api(HttpMethod.Post, "/builder/sessions", body = body)
+        if (!r.ok) throw ApiException(r.status, "Couldn't start the builder (${r.status})")
+        return parseBuilderInfo(r.body)
+    }
+
+    /** `GET /projects/:id/revisions`: the History tab, newest first. */
+    suspend fun revisions(projectId: String): List<RevisionRow> {
+        val r = auth.api(HttpMethod.Get, "/projects/$projectId/revisions")
+        if (!r.ok) throw ApiException(r.status, "Couldn't load history (${r.status})")
+        return parseRevisions(r.body)
+    }
+
+    /** `GET /projects/:id/revisions/:version/assets` → the file paths of a revision. */
+    /** A text asset's content: `https://project-assets.websim.com/<bucket_key>` (found in the bundle, verified for index.html). */
+    suspend fun assetText(bucketKey: String): String {
+        val r = auth.getExternal("https://project-assets.websim.com/$bucketKey")
+        if (r.status !in 200..299) throw ApiException(r.status, "Couldn't load the file (${r.status})")
+        return r.body
+    }
+
+    /** Path to bucket key for every file of a version. */
+    suspend fun revisionFileKeys(projectId: String, version: Int): List<Pair<String, String>> {
+        val r = auth.api(HttpMethod.Get, "/projects/$projectId/revisions/$version/assets")
+        if (!r.ok) throw ApiException(r.status, "Couldn't load files (${r.status})")
+        val arr = kotlinx.serialization.json.Json.parseToJsonElement(r.body).let { (it as? kotlinx.serialization.json.JsonObject)?.get("assets") } as? kotlinx.serialization.json.JsonArray ?: return emptyList()
+        return arr.mapNotNull {
+            val o = it as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            val path = (o["path"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return@mapNotNull null
+            val key = (o["bucket_key"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return@mapNotNull null
+            path to key
+        }
+    }
+
+    /**
+     * Added and removed line counts of a version, from `GET /projects/:id/revisions/:version/edit-history`
+     * (`edits[].diff.hunks[].lines`, counted the way the site does: lines starting with `+` or `-`; verified live).
+     */
+    suspend fun editStats(projectId: String, version: Int): Pair<Int, Int> {
+        val r = auth.api(HttpMethod.Get, "/projects/$projectId/revisions/$version/edit-history")
+        if (!r.ok) throw ApiException(r.status, "Couldn't load changes (${r.status})")
+        var add = 0; var del = 0
+        val edits = (kotlinx.serialization.json.Json.parseToJsonElement(r.body) as? kotlinx.serialization.json.JsonObject)?.get("edits") as? kotlinx.serialization.json.JsonArray ?: return 0 to 0
+        for (e in edits) {
+            val hunks = ((e as? kotlinx.serialization.json.JsonObject)?.get("diff") as? kotlinx.serialization.json.JsonObject)?.get("hunks") as? kotlinx.serialization.json.JsonArray ?: continue
+            for (h in hunks) for (l in ((h as? kotlinx.serialization.json.JsonObject)?.get("lines") as? kotlinx.serialization.json.JsonArray).orEmpty()) {
+                val t = (l as? kotlinx.serialization.json.JsonPrimitive)?.content ?: continue
+                if (t.startsWith("+")) add++ else if (t.startsWith("-")) del++
+            }
+        }
+        return add to del
+    }
+
+    suspend fun revisionFiles(projectId: String, version: Int): List<String> {
+        val r = auth.api(HttpMethod.Get, "/projects/$projectId/revisions/$version/assets")
+        if (!r.ok) throw ApiException(r.status, "Couldn't load files (${r.status})")
+        val arr = kotlinx.serialization.json.Json.parseToJsonElement(r.body).let { (it as? kotlinx.serialization.json.JsonObject)?.get("assets") } as? kotlinx.serialization.json.JsonArray ?: return emptyList()
+        return arr.mapNotNull { ((it as? kotlinx.serialization.json.JsonObject)?.get("path") as? kotlinx.serialization.json.JsonPrimitive)?.content }
+    }
+
+    /**
+     * `PATCH /projects/:id` with one change. `comments_mode` ("open"/"closed") and visibility
+     * (`{visibility, posted}`) were read from the site's own requests; the others use the same endpoint.
+     */
+    suspend fun patchProject(projectId: String, fields: Map<String, Any>) {
+        val body = buildJsonObject { fields.forEach { (k, v) -> when (v) { is Boolean -> put(k, v); else -> put(k, v.toString()) } } }.toString()
+        val r = auth.api(HttpMethod.Patch, "/projects/$projectId", body = body)
+        if (!r.ok) throw ApiException(r.status, "Couldn't save (${r.status})")
+    }
+
+    /** `DELETE /projects/:id`. */
+    suspend fun deleteProject(projectId: String) {
+        val r = auth.api(HttpMethod.Delete, "/projects/$projectId")
+        if (!r.ok) throw ApiException(r.status, "Couldn't delete (${r.status})")
+    }
+
+    /** "Pin to Live": `PATCH /projects/:id {current_version}` (read from the site's bundle). */
+    suspend fun pinVersion(projectId: String, version: Int) {
+        val r = auth.api(HttpMethod.Patch, "/projects/$projectId", body = buildJsonObject { put("current_version", version) }.toString())
+        if (!r.ok) throw ApiException(r.status, "Couldn't pin (${r.status})")
+    }
+
+    /** "Delete version…": `DELETE /projects/:id/revisions/:version`. */
+    suspend fun deleteVersion(projectId: String, version: Int) {
+        val r = auth.api(HttpMethod.Delete, "/projects/$projectId/revisions/$version")
+        if (!r.ok) throw ApiException(r.status, "Couldn't delete (${r.status})")
+    }
+
+    suspend fun websocket(url: String, block: suspend io.ktor.client.plugins.websocket.DefaultClientWebSocketSession.() -> Unit) =
+        auth.webSocket(url + (if ('?' in url) "&" else "?") + "client=app-" + kotlin.random.Random.nextInt(100000, 999999), block)
 
     /** `GET /user/subscription` — the plan behind the profile menu's "Upgrade/Manage Plan (name)". */
     suspend fun subscription(): ApiSubscription? = get<SubscriptionResponse>("/user/subscription").subscription

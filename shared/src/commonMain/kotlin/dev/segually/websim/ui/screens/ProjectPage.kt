@@ -49,6 +49,7 @@ import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Heart
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.MessageSquare
 import com.composables.icons.lucide.Send
 import com.composables.icons.lucide.TrendingUp
@@ -277,7 +278,7 @@ private fun NextUp(projectId: String, ownerId: String?, services: AppServices) {
 }
 
 @Composable
-private fun CommentsList(thread: CommentThread, comments: List<ApiComment>?, services: AppServices, modifier: Modifier, sidePad: Dp) {
+internal fun CommentsList(thread: CommentThread, comments: List<ApiComment>?, services: AppServices, modifier: Modifier, sidePad: Dp) {
     val c = WsTheme.colors
     val line = if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB)
     LazyColumn(modifier.fillMaxWidth()) {
@@ -388,6 +389,7 @@ private fun MobileProject(entry: ProjectEntry, services: AppServices, like: Like
     val c = WsTheme.colors
     val p = entry.project ?: return
     var drawer by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val ink = Color.White
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Column(Modifier.fillMaxSize()) {
@@ -409,12 +411,14 @@ private fun MobileProject(entry: ProjectEntry, services: AppServices, like: Like
                 val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
                 ActionButton({ clipboard.setText(androidx.compose.ui.text.AnnotatedString("https://websim.com/p/${p.id}")); services.showToast("Link copied to clipboard") }) { LucideIcon(Lucide.Send, 20.dp, ink) }
                 Spacer(Modifier.weight(1f))
+                val mine = services.me != null && p.createdBy?.username == services.me
+                val version = entry.revision?.version ?: 1
                 Row(
-                    Modifier.height(32.dp).clip(CircleShape).border(1.dp, ink.copy(alpha = 0.3f), CircleShape).padding(horizontal = 12.dp),
+                    Modifier.height(32.dp).clip(CircleShape).border(1.dp, ink.copy(alpha = 0.3f), CircleShape).tapNoRipple { scope.launch { services.startBuilder(p.id, version, remix = !mine) } }.padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    LucideIcon(Lucide.Copy, 16.dp, ink.copy(alpha = 0.75f))
-                    BasicText("Remix", style = wsText(14f, 20f, 500, ink.copy(alpha = 0.75f)))
+                    LucideIcon(if (mine) Lucide.Pencil else Lucide.Copy, 16.dp, ink.copy(alpha = 0.75f))
+                    BasicText(if (mine) "Edit" else "Remix", style = wsText(14f, 20f, 500, ink.copy(alpha = 0.75f)))
                 }
             }
             Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

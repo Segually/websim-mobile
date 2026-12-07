@@ -33,6 +33,7 @@ kotlin {
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.kotlinx.datetime)
             api(libs.ktor.client.core)
+            api(libs.ktor.client.websockets)
         }
         val desktopMain by getting
         desktopMain.dependencies {

@@ -69,6 +69,7 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
     val avatar = rememberAvatar(signedIn?.user?.avatarUrl) { url ->
         auth.fetchImage(url)?.let { bytes -> runCatching { bytes.decodeToImageBitmap() }.getOrNull() }
     }
+    androidx.compose.runtime.SideEffect { services.me = signedIn?.user?.username }
     val account = signedIn?.let { AccountUi(it.user.username ?: it.user.email ?: "", avatar) { auth.signOut() } }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(WsTheme.colors.page)) {
@@ -112,6 +113,12 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
                 loggedIn = false,
                 services = services,
             )
+        }
+
+        services.builder?.let { info ->
+            Box(Modifier.fillMaxSize()) {
+                dev.segually.websim.ui.screens.BuilderPage(info, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.builder = null }
+            }
         }
 
         services.openProfile?.let { name ->

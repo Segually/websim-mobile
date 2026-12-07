@@ -3,6 +3,9 @@ package dev.segually.websim.auth
 import dev.segually.websim.platform.PlatformServices
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
+import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -120,6 +123,7 @@ class AuthManager(
         val url = runCatching { Url(uri) }.getOrNull() ?: return false
         val origin = Url(redirectUri)
         if (url.host != origin.host) return false
+        if (url.encodedPath == TIKTOK_CONNECT_PATH) return url.parameters.contains("code") || url.parameters.contains("error")
         val carriesResult = url.parameters.contains("code") || url.parameters.contains("error") ||
             url.fragment.contains("error")
         return carriesResult && (url.encodedPath.startsWith(origin.encodedPath) || url.encodedPath == "/")
@@ -129,6 +133,16 @@ class AuthManager(
     fun handleRedirect(uri: String) {
         if (!isRedirect(uri)) return
         val url = Url(uri)
+        if (url.encodedPath == TIKTOK_CONNECT_PATH) {
+            // The site's /auth/connect/tiktok page posts `{code, state}` to /auth/tiktok/callback (read from its bundle).
+            val code = url.parameters["code"]; val state = url.parameters["state"]
+            if (code != null && state != null) scope.launch {
+                api(io.ktor.http.HttpMethod.Post, "/auth/tiktok/callback", body = kotlinx.serialization.json.buildJsonObject {
+                    put("code", kotlinx.serialization.json.JsonPrimitive(code)); put("state", kotlinx.serialization.json.JsonPrimitive(state))
+                }.toString())
+            }
+            return
+        }
         val params = url.parameters.entries().associate { it.key to it.value.first() } +
             (url.fragment.takeIf { it.isNotEmpty() }?.let { f -> parseQueryString(f).entries().associate { it.key to it.value.first() } } ?: emptyMap())
         val error = params["error_description"] ?: params["error"]
@@ -156,6 +170,11 @@ class AuthManager(
     class ApiResponse(val status: Int, val body: String) { val ok get() = status in 200..299 }
 
     /** Calls `/api/v1[path]` with the current bearer token; retries once after a 401 with a forced refresh. */
+    /** Opens a websocket (the builder's ACP socket); the URL carries its own token. */
+    suspend fun webSocket(url: String, block: suspend DefaultClientWebSocketSession.() -> Unit) {
+        http.webSocket(urlString = url, request = { header(HttpHeaders.Origin, "https://websim.com") }, block = block)
+    }
+
     suspend fun api(method: io.ktor.http.HttpMethod, path: String, query: Map<String, String> = emptyMap(), body: String? = null): ApiResponse {
         suspend fun once(token: String?): ApiResponse {
             val r = http.request("$apiOrigin/api/v1$path") {
@@ -173,8 +192,53 @@ class AuthManager(
         return once(session?.accessToken)
     }
 
+    /**
+     * Links another login provider to the signed-in account (Supabase `GET /auth/v1/user/identities/authorize`, what the
+     * site's `linkIdentity` calls; the answer carries the provider URL, verified live). The PKCE code that comes back
+     * ends in [handleRedirect] like a login does. Returns an error message, or null once the browser is open.
+     */
+    suspend fun linkIdentity(provider: AuthProvider): String? {
+        val token = accessToken() ?: return "Sign in first"
+        val verifier = Pkce.newVerifier(platform)
+        val r = http.get("$supabaseUrl/auth/v1/user/identities/authorize") {
+            header("apikey", supabaseKey)
+            header(HttpHeaders.Authorization, "Bearer $token")
+            parameter("provider", provider.id)
+            parameter("redirect_to", redirectUri)
+            parameter("skip_http_redirect", "true")
+            parameter("code_challenge", Pkce.challenge(verifier, platform))
+            parameter("code_challenge_method", "s256")
+        }
+        if (r.status.value !in 200..299) return "Couldn't start linking"
+        val url = ((kotlinx.serialization.json.Json.parseToJsonElement(r.bodyAsText()) as? kotlinx.serialization.json.JsonObject)?.get("url") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return "Couldn't start linking"
+        platform.sessionStore.savePkceVerifier(verifier)
+        platform.browser.open(url)
+        return null
+    }
+
+    /** `POST /auth/tiktok/start` → `{authorize_url}` (verified live); opens it, [handleRedirect] finishes at /auth/connect/tiktok. */
+    suspend fun startTikTokConnect(): String? {
+        val r = api(io.ktor.http.HttpMethod.Post, "/auth/tiktok/start", body = "{}")
+        if (r.status !in 200..299) return "Couldn't start the TikTok connection"
+        val url = ((kotlinx.serialization.json.Json.parseToJsonElement(r.body) as? kotlinx.serialization.json.JsonObject)?.get("authorize_url") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return "Couldn't start the TikTok connection"
+        platform.browser.open(url)
+        return null
+    }
+
+    /** Plain GET of a public URL (project asset files). */
+    suspend fun getExternal(url: String): ApiResponse {
+        val r = http.get(url)
+        return ApiResponse(r.status.value, r.bodyAsText())
+    }
+
     /** Linked login providers (`GET /auth/v1/user` → `identities[].provider`, what the site's `getUserIdentities` reads). */
     fun playSound(url: String) = platform.playSound(url)
+
+    /** A plain JSON POST to another host (the ChatGPT device-code poll goes straight to auth.openai.com, as on the site). */
+    suspend fun postExternal(url: String, body: String): ApiResponse {
+        val r = http.request(url) { this.method = io.ktor.http.HttpMethod.Post; contentType(ContentType.Application.Json); setBody(body) }
+        return ApiResponse(r.status.value, r.bodyAsText())
+    }
 
     suspend fun identities(): List<String> {
         val token = accessToken() ?: return emptyList()
@@ -349,9 +413,11 @@ class AuthManager(
     }
 
     companion object {
+        private const val TIKTOK_CONNECT_PATH = "/auth/connect/tiktok"
         fun defaultHttpClient() = HttpClient {
             expectSuccess = false
             install(HttpTimeout) { requestTimeoutMillis = 20_000; connectTimeoutMillis = 10_000 }
+            install(WebSockets) { pingIntervalMillis = 20_000 }
         }
     }
 }

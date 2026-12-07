@@ -1,0 +1,457 @@
+package dev.segually.websim.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import com.composables.icons.lucide.ArrowLeft
+import com.composables.icons.lucide.ChevronDown
+import com.composables.icons.lucide.EllipsisVertical
+import com.composables.icons.lucide.Hammer
+import com.composables.icons.lucide.History
+import com.composables.icons.lucide.Info
+import com.composables.icons.lucide.LayoutGrid
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.MessageSquare
+import com.composables.icons.lucide.Monitor
+import com.composables.icons.lucide.Paperclip
+import com.composables.icons.lucide.Settings
+import com.composables.icons.lucide.SquareTerminal
+import dev.segually.websim.data.AppServices
+import dev.segually.websim.data.BuilderChat
+import dev.segually.websim.data.BuilderInfo
+import dev.segually.websim.data.ChatMsg
+import dev.segually.websim.theme.WsTheme
+import dev.segually.websim.theme.wsText
+import dev.segually.websim.ui.LucideIcon
+import dev.segually.websim.ui.WsIcons
+import dev.segually.websim.ui.components.tapNoRipple
+
+/**
+ * The site's project editor, reached from Create, Remix and Edit: the Build chat talking to the agent over the
+ * builder websocket, plus History and the file list. The live preview (running the project) is not in the app yet.
+ */
+@Composable
+fun BuilderPage(info: BuilderInfo, services: AppServices, landscape: Boolean, topInset: Dp, bottomInset: Dp, onClose: () -> Unit) {
+    val c = WsTheme.colors
+    val scope = rememberCoroutineScope()
+    val chat = remember(info) { BuilderChat(services.api, scope, info) }
+    DisposableEffect(chat) { chat.start(); onDispose { chat.stop() } }
+    LaunchedEffect(chat) { services.ensureProject(info.projectId); services.projectCache[info.projectId]?.project?.currentVersion?.let { chat.adopt(it) } }
+    var tab by remember { mutableStateOf("build") }
+    val bg = if (c.dark) Color(0xFF0A0A0A) else Color(0xFFF4F4F5)
+    Column(Modifier.fillMaxSize().background(bg).padding(top = topInset, bottom = bottomInset)) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (landscape) Row(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { PreviewPlaceholder(chat) }
+                Box(Modifier.width(400.dp).fillMaxHeight().border(1.dp, if (c.dark) Color(0xFF262626) else Color(0xFFE5E7EB))) { BuilderPanel(chat, services, tab) { tab = it } }
+            } else when (tab) {
+                "preview" -> PreviewPlaceholder(chat)
+                "assets" -> AssetsPane(chat, services)
+                "comments" -> BuilderComments(chat, services)
+                "settings" -> ProjectSettingsPane(chat, services, onClose)
+                else -> BuilderPanel(chat, services, tab) { tab = it }
+            }
+        }
+        if (!landscape) Row(Modifier.fillMaxWidth().height(56.dp).border(1.dp, if (c.dark) Color(0xFF262626) else Color(0xFFE5E7EB)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
+            val ink = if (c.dark) Color(0xFFD4D4D8) else Color(0xFF4B5563)
+            @Composable fun Tab(on: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(if (on) (if (c.dark) Color(0xFF3F3F46) else Color(0xFFD4D4D8)) else Color.Transparent).tapNoRipple(onClick), contentAlignment = Alignment.Center) { content() }
+            }
+            Tab(false, onClose) { LucideIcon(Lucide.ArrowLeft, 20.dp, ink) }
+            Tab(tab == "preview", { tab = "preview" }) { LucideIcon(Lucide.Monitor, 20.dp, ink) }
+            Tab(tab == "build" || tab == "history", { tab = "build" }) { LucideIcon(Lucide.Hammer, 20.dp, ink) }
+            Tab(tab == "assets", { tab = "assets" }) { LucideIcon(Lucide.LayoutGrid, 20.dp, ink) }
+            Tab(tab == "comments", { tab = "comments" }) { LucideIcon(Lucide.MessageSquare, 20.dp, ink) }
+            Tab(tab == "settings", { tab = "settings" }) { LucideIcon(Lucide.Settings, 20.dp, ink) }
+            Tab(false, {}) { LucideIcon(Lucide.EllipsisVertical, 20.dp, ink) }
+        }
+    }
+}
+
+@Composable
+private fun PreviewPlaceholder(chat: BuilderChat) {
+    val c = WsTheme.colors
+    val empty = chat.messages.none { it is ChatMsg.Tool }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        BasicText(if (empty) "Nothing here yet — ask the agent to build something." else "The live preview isn't available in the app yet.", modifier = Modifier.padding(32.dp), style = wsText(16f, 24f, 400, c.muted).copy(textAlign = TextAlign.Center))
+    }
+}
+
+@Composable
+private fun BuilderPanel(chat: BuilderChat, services: AppServices, tab: String, setTab: (String) -> Unit) {
+    val c = WsTheme.colors
+    val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
+    val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFD4D4D8)
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.clip(RoundedCornerShape(10.dp)).background(if (c.dark) Color(0xFF262626) else Color(0xFFE5E7EB)).border(1.dp, line, RoundedCornerShape(10.dp)).padding(2.dp)) {
+                @Composable fun Seg(label: String, id: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+                    val on = tab == id || (id == "build" && tab != "history")
+                    Row(Modifier.clip(RoundedCornerShape(8.dp)).background(if (on) (if (c.dark) Color(0xFF1E3A8A).copy(alpha = 0.6f) else Color(0xFFDBEAFE)) else Color.Transparent).tapNoRipple { setTab(id) }.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LucideIcon(icon, 14.dp, if (on) Color(0xFF2563EB) else grey)
+                        BasicText(label, style = wsText(14f, 20f, 500, if (on) Color(0xFF2563EB) else grey))
+                    }
+                }
+                Seg("Build", "build", Lucide.Hammer); Seg("History", "history", Lucide.History)
+            }
+            BasicText("v${chat.version}", style = wsText(14f, 20f, 700, c.text))
+            val entry = services.projectCache[chat.info.projectId]
+            var posted by remember(chat) { mutableStateOf(false) }
+            var sheet by remember(chat) { mutableStateOf(false) }
+            val isPosted = posted || entry?.project?.posted == true
+            BasicText(if (isPosted) "posted" else if (chat.version > 1 || chat.messages.any { it is ChatMsg.Tool }) "live" else "draft", style = wsText(12f, 16f, 400, grey))
+            Box(Modifier.weight(1f))
+            val canPost = !isPosted && chat.version > 1
+            BasicText(if (isPosted) "Posted" else "Post", modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (canPost) Color(0xFF3B82F6) else Color(0xFF93C5FD)).tapNoRipple { if (canPost) sheet = true }.padding(horizontal = 14.dp, vertical = 8.dp), style = wsText(14f, 20f, 500, Color.White))
+            if (sheet) PostSheet(chat, services, onDone = { posted = true; sheet = false }, onDismiss = { sheet = false })
+        }
+        if (tab == "history") HistoryPane(chat, services, setTab) else ChatPane(chat)
+    }
+}
+
+@Composable
+private fun PostSheet(chat: BuilderChat, services: AppServices, onDone: () -> Unit, onDismiss: () -> Unit) {
+    val c = WsTheme.colors
+    val scope = rememberCoroutineScope()
+    var text by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
+    val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFD4D4D8)
+    androidx.compose.ui.window.Popup(alignment = Alignment.BottomCenter, onDismissRequest = onDismiss, properties = androidx.compose.ui.window.PopupProperties(focusable = true)) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f)).tapNoRipple(onDismiss), contentAlignment = Alignment.BottomCenter) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(if (c.dark) Color(0xFF171717) else Color.White).tapNoRipple {}.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        BasicText("Post project", style = wsText(18f, 28f, 600, c.titleStrong))
+                        BasicText("Share your project with the internet and earn credits", style = wsText(14f, 20f, 400, grey))
+                    }
+                    BasicText(if (busy) "…" else "Publish", modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color(0xFF0A84FF)).tapNoRipple {
+                        if (busy) return@tapNoRipple
+                        busy = true
+                        scope.launch {
+                            runCatching {
+                                val rev = services.api.revisions(chat.info.projectId).firstOrNull { it.version == chat.version } ?: error("no revision")
+                                services.api.publishProject(chat.info.projectId, text.trim(), rev.id, rev.version)
+                            }.onSuccess { services.ensureProject(chat.info.projectId, force = true); onDone() }.onFailure { services.showToast("Couldn't post this project") }
+                            busy = false
+                        }
+                    }.padding(horizontal = 18.dp, vertical = 12.dp), style = wsText(16f, 24f, 500, Color.White))
+                }
+                Box(Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, line, RoundedCornerShape(6.dp)).padding(10.dp)) {
+                    if (text.isEmpty()) BasicText("Write your post…", style = wsText(16f, 24f, 400, c.placeholder))
+                    BasicTextField(text, { text = it }, textStyle = wsText(16f, 24f, 400, c.text), cursorBrush = SolidColor(c.text), modifier = Modifier.fillMaxSize())
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatPane(chat: BuilderChat) {
+    val c = WsTheme.colors
+    val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
+    val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB)
+    var draft by remember { mutableStateOf("") }
+    val list = rememberLazyListState()
+    LaunchedEffect(chat.messages.size, chat.messages.lastOrNull()) { if (chat.messages.isNotEmpty()) list.animateScrollToItem(chat.messages.lastIndex) }
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (chat.messages.isEmpty()) Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BasicText(if (chat.connected) "What do you want to make?" else "Connecting…", style = wsText(18f, 28f, 500, c.titleStrong))
+                if (chat.connected) BasicText("Describe a site, game, or toy — an agent will build it live in the preview panel.", style = wsText(14f, 20f, 400, grey).copy(textAlign = TextAlign.Center))
+            }
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(chat.messages.size) { i ->
+                    when (val m = chat.messages[i]) {
+                        is ChatMsg.User -> Box(Modifier.fillMaxWidth().padding(start = 40.dp), contentAlignment = Alignment.CenterEnd) {
+                            BasicText(m.text, modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (c.dark) Color(0xFF262626) else Color(0xFFF4F4F5)).padding(horizontal = 16.dp, vertical = 8.dp), style = wsText(15f, 24f, 400, c.text))
+                        }
+                        is ChatMsg.Agent -> BasicText(m.text, style = wsText(15f, 24f, 400, c.text))
+                        is ChatMsg.Tool -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).border(1.dp, line, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            LucideIcon(Lucide.SquareTerminal, 14.dp, grey)
+                            BasicText(m.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f), style = wsText(12f, 16f, 400, grey).copy(fontFamily = FontFamily.Monospace))
+                            if (m.status != "completed") BasicText("…", style = wsText(12f, 16f, 400, grey))
+                        }
+                        is ChatMsg.Usage -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            BasicText("Websim Agent · ${m.credits}", style = wsText(12f, 16f, 400, grey))
+                            LucideIcon(WsIcons.Credits, 10.dp, grey)
+                            BasicText(" this turn", style = wsText(12f, 16f, 400, grey))
+                        }
+                        is ChatMsg.Notice -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(1.dp, line, RoundedCornerShape(10.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LucideIcon(Lucide.Info, 14.dp, grey); BasicText(m.text, style = wsText(13f, 20f, 400, grey))
+                        }
+                    }
+                }
+            }
+        }
+        chat.error?.let { BasicText(it, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = wsText(12f, 16f, 400, Color(0xFFEF4444))) }
+        val send = { if (draft.isNotBlank()) { chat.send(draft.trim()); draft = "" } }
+        Column(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF1F1F1F) else Color.White).border(1.dp, line, RoundedCornerShape(12.dp))) {
+            Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp, vertical = 12.dp)) {
+                if (draft.isEmpty()) BasicText(if (chat.messages.any { it is ChatMsg.Tool }) "What would you like to change?" else "What would you like to build?", style = wsText(16f, 24f, 400, c.placeholder))
+                BasicTextField(draft, { draft = it }, textStyle = wsText(16f, 24f, 400, c.text), cursorBrush = SolidColor(c.text), modifier = Modifier.fillMaxSize())
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LucideIcon(Lucide.Paperclip, 14.dp, grey)
+                BasicText("Attach files", style = wsText(12f, 16f, 400, grey))
+                Box(Modifier.weight(1f))
+                BasicText("Websim Agent", style = wsText(12f, 16f, 400, grey))
+                val can = draft.isNotBlank() && !chat.busy && chat.connected
+                BasicText(if (chat.busy) "…" else "Send", modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (can) Color(0xFF3E63DD) else Color(0xFF9CA3AF)).tapNoRipple { if (can) send() }.padding(horizontal = 10.dp, vertical = 4.dp), style = wsText(12f, 16f, 500, Color.White))
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryPane(chat: BuilderChat, services: AppServices, onTab: (String) -> Unit) {
+    val c = WsTheme.colors
+    var rows by remember { mutableStateOf<List<dev.segually.websim.data.RevisionRow>?>(null) }
+    var live by remember { mutableStateOf<Int?>(null) }
+    var reload by remember { mutableStateOf(0) }
+    LaunchedEffect(chat.info.projectId, chat.version, reload) {
+        if (reload > 0) services.ensureProject(chat.info.projectId, force = true)
+        runCatching { services.api.revisions(chat.info.projectId) }.onSuccess { rows = it }
+        services.ensureProject(chat.info.projectId)
+        live = services.projectCache[chat.info.projectId]?.project?.currentVersion
+    }
+    val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFD4D4D8)
+    val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val list = rows
+        if (list == null) item { BasicText("Loading…", style = wsText(14f, 20f, 400, c.muted)) }
+        else items(list.size, key = { list[it].version }) { i ->
+            val r = list[i]
+            val isLive = r.version == (live ?: list.firstOrNull { !it.draft }?.version)
+            if (r.draft) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.dp, Color(0xFFFDBA74), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicText("v${r.version}", style = wsText(12f, 16f, 600, grey)); BasicText("  Draft", modifier = Modifier.weight(1f), style = wsText(12f, 16f, 400, grey))
+                BasicText("draft", modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFFFFEDD5)).padding(horizontal = 6.dp, vertical = 2.dp), style = wsText(10f, 12f, 600, Color(0xFFEA580C)))
+            } else Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (isLive) (if (c.dark) Color(0xFF1E293B) else Color(0xFFE8EDF8)) else (if (c.dark) Color(0xFF1F1F1F) else Color.White)).border(1.dp, if (isLive) Color(0xFF3B82F6) else line, RoundedCornerShape(8.dp)).padding(6.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                BasicText(if (isLive) "v${r.version} · Live" else "v${r.version}", modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(if (isLive) Color(0xFFDBEAFE) else (if (c.dark) Color(0xFF262626) else Color.White)).border(1.dp, if (isLive) Color(0xFF93C5FD) else line, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp), style = wsText(12f, 16f, 600, if (isLive) Color(0xFF2563EB) else c.text))
+                }
+                VersionMenu(chat, services, r, isLive, onViewSource = { chat.sourceVersion = r.version; onTab("assets") }, onChanged = { reload++ })
+                }
+                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val img = dev.segually.websim.data.rememberImage(services.images, r.screenshot?.let { services.images.thumbnailUrl(it) })
+                    Box(Modifier.size(width = 90.dp, height = 70.dp).clip(RoundedCornerShape(4.dp)).background(if (c.dark) Color(0xFF262626) else Color(0xFFFFF8F1))) {
+                        if (img != null) androidx.compose.foundation.Image(img, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                    }
+                    Column(Modifier.weight(1f)) {
+                        BasicText(r.prompt ?: "", maxLines = 3, overflow = TextOverflow.Ellipsis, style = wsText(14f, 20f, 400, c.text))
+                        EditStats(chat.info.projectId, r.version, services)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VersionMenu(chat: BuilderChat, services: AppServices, r: dev.segually.websim.data.RevisionRow, isLive: Boolean, onViewSource: () -> Unit, onChanged: () -> Unit) {
+    val c = WsTheme.colors
+    val scope = rememberCoroutineScope()
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var open by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+    val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
+    Box {
+        Box(Modifier.size(28.dp).tapNoRipple { open = true }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.EllipsisVertical, 16.dp, grey) }
+        if (open) androidx.compose.ui.window.Popup(alignment = Alignment.TopEnd, onDismissRequest = { open = false; confirm = false }) {
+            Column(Modifier.width(180.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF262626) else Color.White).border(1.dp, if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(vertical = 4.dp)) {
+                @Composable fun Item(label: String, color: Color = c.text, onClick: () -> Unit) = BasicText(label, modifier = Modifier.fillMaxWidth().tapNoRipple(onClick).padding(horizontal = 12.dp, vertical = 8.dp), style = wsText(14f, 20f, 400, color))
+                if (!confirm) {
+                    if (!isLive) Item("Pin to Live") { open = false; scope.launch { runCatching { services.api.pinVersion(chat.info.projectId, r.version) }.onSuccess { onChanged() }.onFailure { services.showToast("Couldn't pin this version") } } }
+                    Item("Remix from here") { open = false; scope.launch { services.startBuilder(chat.info.projectId, r.version, remix = true) } }
+                    Item("Copy link") { open = false; clipboard.setText(androidx.compose.ui.text.AnnotatedString("https://websim.com/p/${chat.info.projectId}/${r.version}")); services.showToast("Link copied") }
+                    Item("View source") { open = false; onViewSource() }
+                    Item("Delete version…", Color(0xFFDC2626)) { confirm = true }
+                } else {
+                    BasicText("Delete v${r.version}? This can't be undone.", modifier = Modifier.padding(12.dp), style = wsText(13f, 18f, 400, c.text))
+                    Item("Delete", Color(0xFFDC2626)) { open = false; confirm = false; scope.launch { runCatching { services.api.deleteVersion(chat.info.projectId, r.version) }.onSuccess { onChanged() }.onFailure { services.showToast("Couldn't delete this version") } } }
+                    Item("Cancel") { confirm = false; open = false }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProjectSettingsPane(chat: BuilderChat, services: AppServices, onClose: () -> Unit) {
+    val c = WsTheme.colors
+    val scope = rememberCoroutineScope()
+    val id = chat.info.projectId
+    LaunchedEffect(id) { services.ensureProject(id) }
+    val p = services.projectCache[id]?.project
+    val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
+    val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFD4D4D8)
+    var title by remember(p?.id, p?.title) { mutableStateOf(p?.title ?: "") }
+    var desc by remember(p?.id, p?.description) { mutableStateOf(p?.description ?: "") }
+    var menu by remember { mutableStateOf<String?>(null) }
+    var confirm by remember { mutableStateOf(false) }
+    fun save(vararg f: Pair<String, Any>) = scope.launch {
+        runCatching { services.api.patchProject(id, mapOf(*f)) }.onSuccess { services.ensureProject(id, force = true) }.onFailure { services.showToast("Couldn't save") }
+    }
+    @Composable fun Label(t: String) = BasicText(t, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp), style = wsText(14f, 20f, 600, c.titleStrong))
+    @Composable fun Select(key: String, current: String, options: List<Triple<String, String, () -> Unit>>) {
+        Box {
+            Row(Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, line, RoundedCornerShape(6.dp)).background(if (c.dark) Color(0xFF1F1F1F) else Color.White).tapNoRipple { menu = key }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicText(current, modifier = Modifier.weight(1f), style = wsText(14f, 20f, 400, c.text))
+                LucideIcon(Lucide.ChevronDown, 16.dp, grey)
+            }
+            if (menu == key) androidx.compose.ui.window.Popup(onDismissRequest = { menu = null }, offset = androidx.compose.ui.unit.IntOffset(0, 100)) {
+                Column(Modifier.width(300.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF262626) else Color.White).border(1.dp, line, RoundedCornerShape(8.dp)).padding(vertical = 4.dp)) {
+                    options.forEach { (label, sub, act) -> Row(Modifier.fillMaxWidth().tapNoRipple { menu = null; act() }.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BasicText(label, style = wsText(14f, 20f, 500, c.text)); BasicText(sub, style = wsText(12f, 16f, 400, grey))
+                    } }
+                }
+            }
+        }
+    }
+    val view = when { p?.posted == true -> "Posted"; p?.visibility == "public" -> "Public"; p?.visibility == "unlisted" -> "Unlisted"; p?.visibility == "private" -> "Private"; else -> "Public" }
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)) {
+        item {
+            Box(Modifier.fillMaxWidth()) {
+                if (title.isEmpty()) BasicText("Untitled", style = wsText(20f, 28f, 700, c.placeholder))
+                BasicTextField(title, { title = it }, singleLine = true, textStyle = wsText(20f, 28f, 700, c.titleStrong), cursorBrush = SolidColor(c.text), modifier = Modifier.fillMaxWidth())
+            }
+            if (title != (p?.title ?: "") && title.isNotBlank()) BasicText("Save title", modifier = Modifier.padding(top = 4.dp).tapNoRipple { save("title" to title.trim()) }, style = wsText(13f, 18f, 500, Color(0xFF3B82F6)))
+            Box(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                if (desc.isEmpty()) BasicText("Add a description...", style = wsText(14f, 20f, 400, c.placeholder))
+                BasicTextField(desc, { desc = it }, textStyle = wsText(14f, 20f, 400, c.text), cursorBrush = SolidColor(c.text), modifier = Modifier.fillMaxWidth())
+            }
+            if (desc != (p?.description ?: "")) BasicText("Save description", modifier = Modifier.padding(top = 4.dp).tapNoRipple { save("description" to desc.trim()) }, style = wsText(13f, 18f, 500, Color(0xFF3B82F6)))
+            Label("Who can view")
+            Select("view", view, listOf(
+                Triple("Posted", "Show on your profile and home feed") { save("posted" to true, "visibility" to "public") },
+                Triple("Public", "Anyone with the link can view") { save("visibility" to "public", "posted" to false) },
+            ))
+            Label("Who can comment")
+            Select("comment", if (p?.commentsMode == "closed") "No one" else "Everyone", listOf(
+                Triple("Everyone", "Anyone can comment on project") { save("comments_mode" to "open") },
+                Triple("No one", "Comments are disabled") { save("comments_mode" to "closed") },
+            ))
+            Label("Automatic improvements")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BasicText(if (p?.allowAutomaticImprovements == false) "Not allowed" else "Allowed", modifier = Modifier.weight(1f), style = wsText(14f, 20f, 400, c.text))
+                val on = p?.allowAutomaticImprovements != false
+                Box(Modifier.size(width = 40.dp, height = 24.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (on) Color(0xFF3E63DD) else line).tapNoRipple { save("allow_automatic_improvements" to !on) }.padding(2.dp)) {
+                    Box(Modifier.align(if (on) Alignment.CenterEnd else Alignment.CenterStart).size(20.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color.White))
+                }
+            }
+            BasicText("Websim may automatically try small improvements to popular projects without changing the fundamental design of your project.", modifier = Modifier.padding(top = 6.dp), style = wsText(12f, 16f, 400, grey))
+            BasicText(if (confirm) "Tap again to delete this project for good" else "Delete Project", modifier = Modifier.padding(top = 24.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, Color(0xFFFCA5A5), RoundedCornerShape(6.dp)).tapNoRipple {
+                if (!confirm) confirm = true else scope.launch { runCatching { services.api.deleteProject(id) }.onSuccess { services.showToast("Project deleted"); onClose() }.onFailure { services.showToast("Couldn't delete this project") } }
+            }.padding(horizontal = 12.dp, vertical = 8.dp), style = wsText(14f, 20f, 500, Color(0xFFDC2626)))
+        }
+    }
+}
+
+@Composable
+private fun BuilderComments(chat: BuilderChat, services: AppServices) {
+    val thread = remember(chat.info.projectId) { CommentThread(services, chat.info.projectId) }
+    LaunchedEffect(thread) { thread.load() }
+    CommentsList(thread, thread.items, services, Modifier.fillMaxSize(), sidePad = 8.dp)
+}
+
+@Composable
+private fun AssetsPane(chat: BuilderChat, services: AppServices) {
+    val c = WsTheme.colors
+    var entries by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+    var viewing by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var source by remember { mutableStateOf<String?>(null) }
+    val shown = chat.sourceVersion ?: chat.version
+    LaunchedEffect(chat.info.projectId, shown) {
+        runCatching { services.api.revisionFileKeys(chat.info.projectId, shown) }.onSuccess { list ->
+            entries = list.sortedBy { e -> e.first }
+            if (chat.sourceVersion != null) { viewing = list.firstOrNull { it.first == "index.html" }; chat.sourceVersion = null }
+        }
+    }
+    LaunchedEffect(viewing) { source = null; viewing?.let { v -> source = runCatching { services.api.assetText(v.second) }.getOrElse { "Couldn't load this file." } } }
+    val files = entries?.map { it.first }
+    val grey = if (c.dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
+    viewing?.let { v ->
+        Column(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+            Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(24.dp).tapNoRipple { viewing = null }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.ArrowLeft, 18.dp, c.titleStrong) }
+                BasicText(v.first, maxLines = 1, overflow = TextOverflow.Ellipsis, style = wsText(16f, 24f, 600, c.titleStrong))
+            }
+            BasicText(source ?: "…", modifier = Modifier.fillMaxSize().then(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())), style = wsText(12f, 18f, 400, c.text).copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace))
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+        BasicText("Project Assets (${files?.size ?: "…"})", modifier = Modifier.padding(vertical = 12.dp), style = wsText(16f, 24f, 600, c.titleStrong))
+        val list = files.orEmpty()
+        androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Fixed(3), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(list.size) { i ->
+                val path = list[i]
+                val ext = path.substringAfterLast('.', "").lowercase()
+                val (tile, ink, mark) = when (ext) {
+                    "js", "mjs" -> Triple(Color(0xFFFEF3C7), Color(0xFFA16207), "JS")
+                    "html" -> Triple(Color(0xFFFFEDD5), Color(0xFFC2410C), "</>")
+                    "css" -> Triple(Color(0xFFDBEAFE), Color(0xFF1D4ED8), "#")
+                    "json" -> Triple(Color(0xFFE5E7EB), Color(0xFF4B5563), "{}")
+                    else -> Triple(Color(0xFFE5E7EB), Color(0xFF4B5563), ext.uppercase().take(4))
+                }
+                Column(Modifier.tapNoRipple { entries?.firstOrNull { it.first == path }?.let { viewing = it } }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)).background(tile), contentAlignment = Alignment.Center) { BasicText(mark, style = wsText(22f, 28f, 700, ink)) }
+                    BasicText(path, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp), style = wsText(12f, 16f, 400, grey))
+                }
+            }
+        }
+    }
+}
+
+@Suppress("unused") private val keepAlign = BiasAlignment(0f, 0f)
+
+/** The "+N −M" pair under a history entry (`b.additions` / `b.deletions` in the site's bundle), hidden when nothing changed. */
+@Composable
+private fun EditStats(projectId: String, version: Int, services: AppServices) {
+    var stats by remember(projectId, version) { mutableStateOf<Pair<Int, Int>?>(null) }
+    LaunchedEffect(projectId, version) { runCatching { services.api.editStats(projectId, version) }.onSuccess { stats = it } }
+    val (add, del) = stats ?: return
+    if (add + del == 0) return
+    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        BasicText("+$add", style = wsText(12f, 16f, 500, if (WsTheme.colors.dark) Color(0xFF4ADE80) else Color(0xFF16A34A)))
+        BasicText("\u2212$del", style = wsText(12f, 16f, 500, if (WsTheme.colors.dark) Color(0xFFF87171) else Color(0xFFDC2626)))
+    }
+}

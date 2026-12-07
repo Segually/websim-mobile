@@ -123,9 +123,9 @@ fun LogInButton(onClick: () -> Unit, pill: Boolean, modifier: Modifier = Modifie
 }
 
 @Composable
-fun CreateButton(modifier: Modifier = Modifier) {
+fun CreateButton(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     Row(
-        modifier.clip(CircleShape).background(WsColors.Blue500).padding(horizontal = 12.dp, vertical = 8.dp),
+        modifier.clip(CircleShape).background(WsColors.Blue500).then(if (onClick != null) Modifier.tapNoRipple(onClick) else Modifier).padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

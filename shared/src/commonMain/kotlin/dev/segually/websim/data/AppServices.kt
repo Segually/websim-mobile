@@ -17,8 +17,8 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
     val userCache = androidx.compose.runtime.mutableStateMapOf<String, ApiUser?>()
     private val asked = mutableSetOf<String>()
 
-    suspend fun ensureProject(id: String) {
-        if (!asked.add("p$id")) return
+    suspend fun ensureProject(id: String, force: Boolean = false) {
+        if (!asked.add("p$id") && !force) return
         projectCache[id] = runCatching { api.project(id) }.getOrNull()
     }
 
@@ -45,6 +45,24 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
         ensureProject(id)
         val e = projectCache[id]
         if (e?.project != null) openProject = e else showToast("This project is unavailable")
+    }
+
+    /** The signed-in user's username (set from the account), to tell own projects (Edit) from others (Remix). */
+    var me by mutableStateOf<String?>(null)
+
+    /** The builder (project editor) open over everything, if any; set by [startBuilder]. */
+    var builder by mutableStateOf<BuilderInfo?>(null)
+    var builderStarting by mutableStateOf(false)
+        private set
+
+    /** Create a project (no id), edit one (`projectId`) or remix it (`remix`), then open the builder on the result. */
+    suspend fun startBuilder(projectId: String? = null, version: Int? = null, remix: Boolean = false) {
+        if (builderStarting) return
+        builderStarting = true
+        runCatching { api.builderSession(projectId, version, remix) }
+            .onSuccess { builder = it; openProject = null; openProfile = null }
+            .onFailure { showToast(if (remix) "Couldn't remix this project" else "Couldn't start the builder") }
+        builderStarting = false
     }
 
     /** The project page currently open over the home screens, if any. */

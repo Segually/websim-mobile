@@ -45,6 +45,7 @@ import com.composables.icons.lucide.CircleQuestionMark
 import com.composables.icons.lucide.Settings
 import com.composables.icons.lucide.Volume2
 import com.composables.icons.lucide.Check
+import com.composables.icons.lucide.Copy
 import com.composables.icons.lucide.Gift
 import com.composables.icons.lucide.Sparkles
 import com.composables.icons.lucide.Hammer
@@ -221,6 +222,7 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
     var showAll by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf(false) }
     var creditsTip by remember { mutableStateOf(false) }
+    var chatgptDialog by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var nameOk by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) {
@@ -230,6 +232,7 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
         runCatching { services.api.balances() }.onSuccess { balance = it.credit + it.subscriptionCredit }
         runCatching { services.api.connectedApps() }.onSuccess { apps = it }
     }
+    fun linkProvider(p: dev.segually.websim.auth.AuthProvider) { scope.launch { services.api.linkIdentity(p)?.let { services.showToast(it) } } }
     fun save(field: String, value: Boolean?, text: String? = null) {
         val before = settings
         scope.launch {
@@ -338,7 +341,7 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
             Section("Identities")
             BasicText(if (showAll) "Show less" else "Show all", modifier = Modifier.padding(bottom = 8.dp).tapNoRipple { showAll = !showAll }, style = wsText(12f, 16f, 400, grey))
             val ruleBorder = if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB)
-            @Composable fun ConnRow(name: String, connected: Boolean, detail: String? = null, action: String = "Connect") {
+            @Composable fun ConnRow(name: String, connected: Boolean, detail: String? = null, action: String = "Connect", onTap: (() -> Unit)? = null) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(Modifier.size(40.dp).clip(RoundedCornerShape(6.dp)).background(if (c.dark) Color(0xFF262626) else Color(0xFFF3F4F6)), contentAlignment = Alignment.Center) { BasicText(name.take(1), style = wsText(16f, 24f, 600, c.text)) }
                     Column(Modifier.weight(1f)) {
@@ -346,26 +349,35 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
                         if (detail != null) BasicText(detail, style = wsText(12f, 16f, 400, grey))
                     }
                     if (detail == null || connected) {
-                        if (connected) Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (connected) Row(Modifier.then(if (onTap != null) Modifier.tapNoRipple(onTap) else Modifier), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                             LucideIcon(Lucide.Check, 16.dp, Color(0xFF16A34A)); BasicText("Connected", style = wsText(14f, 20f, 400, c.text))
-                        } else BasicText(action, modifier = Modifier.clip(RoundedCornerShape(4.dp)).tapNoRipple { services.showToast("Connecting accounts isn't available in the app yet") }.padding(horizontal = 8.dp, vertical = 6.dp), style = wsText(14f, 20f, 500, c.text))
+                        } else BasicText(action, modifier = Modifier.clip(RoundedCornerShape(4.dp)).tapNoRipple { if (onTap != null) onTap() else services.showToast("Connecting this account isn't available in the app yet") }.padding(horizontal = 8.dp, vertical = 6.dp), style = wsText(14f, 20f, 500, c.text))
                     }
                 }
             }
             Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, ruleBorder, shape)) {
-                ConnRow("Discord", "discord" in identities)
-                if (showAll) { Box(Modifier.fillMaxWidth().height(1.dp).background(ruleBorder)); ConnRow("Google", "google" in identities) }
+                ConnRow("Discord", "discord" in identities, onTap = { linkProvider(dev.segually.websim.auth.AuthProvider.Discord) })
+                if (showAll) { Box(Modifier.fillMaxWidth().height(1.dp).background(ruleBorder)); ConnRow("Google", "google" in identities, onTap = { linkProvider(dev.segually.websim.auth.AuthProvider.Google) }) }
             }
             Section("Integrations")
             Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, ruleBorder, shape)) {
-                ConnRow("ChatGPT", integrations["chatgpt"] == true)
+                ConnRow("ChatGPT", integrations["chatgpt"] == true, onTap = { chatgptDialog = true })
                 Box(Modifier.fillMaxWidth().height(1.dp).background(ruleBorder))
-                ConnRow("Claude", integrations["claude"] == true, detail = if (integrations["claude"] == true) "Signed in" else "Not signed in. Choose “Use your Claude plan” in a build’s model picker.")
+                ConnRow("Claude", integrations["claude"] == true, detail = if (integrations["claude"] == true) "Signed in" else "Not signed in. Choose “Use your Claude plan” in a build’s model picker.", onTap = { scope.launch { runCatching { services.api.claudeSignOut() }.onSuccess { integrations = integrations + ("claude" to false); services.showToast("Signed out of Claude") }.onFailure { services.showToast("Failed to sign out of Claude") } } })
                 Box(Modifier.fillMaxWidth().height(1.dp).background(ruleBorder))
-                ConnRow("YouTube", integrations["youtube"] == true, action = "Connect YouTube")
+                ConnRow("YouTube", integrations["youtube"] == true, action = "Connect YouTube", onTap = if (integrations["youtube"] == true) ({ scope.launch { runCatching { services.api.youtubeUnlink() }.onSuccess { integrations = integrations + ("youtube" to false); services.showToast("YouTube disconnected") }.onFailure { services.showToast("Failed to disconnect YouTube") } } }) else null)
                 Box(Modifier.fillMaxWidth().height(1.dp).background(ruleBorder))
-                ConnRow("TikTok", integrations["tiktok"] == true)
+                ConnRow("TikTok", integrations["tiktok"] == true, onTap = {
+                    scope.launch {
+                        if (integrations["tiktok"] == true) runCatching { services.api.tiktokUnlink() }.onSuccess { integrations = integrations + ("tiktok" to false); services.showToast("TikTok disconnected") }.onFailure { services.showToast("Failed to disconnect TikTok") }
+                        else {
+                            services.api.startTikTokConnect()?.let { services.showToast(it); return@launch }
+                            repeat(60) { kotlinx.coroutines.delay(2000); if (runCatching { services.api.integrationStatus() }.getOrNull()?.get("tiktok") == true) { integrations = integrations + ("tiktok" to true); return@launch } }
+                        }
+                    }
+                })
             }
+            if (chatgptDialog) ChatGptDialog(services, integrations["chatgpt"] == true, onClose = { chatgptDialog = false }) { integrations = integrations + ("chatgpt" to it) }
             Section("Connected apps")
             BasicText("Apps you've connected to your Websim account, like ChatGPT. They can build and read projects as you until you revoke them.", style = wsText(14f, 20f, 400, grey))
             val list = apps
@@ -490,4 +502,69 @@ private fun AboutCredits(c: dev.segually.websim.theme.WsPalette, grey: Color, bo
         Lucide.Gift to "Tipping your favourite creators",
     ))
     BasicText("Websim Credits are not a cryptocurrency or form of investment, and cannot be exchanged for legal tender.", modifier = Modifier.padding(top = 16.dp), style = wsText(12f, 20f, 400, if (c.dark) Color(0xFFF1F7FE).copy(alpha = 0.71f) else Color(0xFF000714).copy(alpha = 0.624f)))
+}
+
+/** ChatGPT connect (device-code sign-in) and disconnect confirm, as the site's `Dm` dialog and `Am` text. */
+@Composable
+private fun ChatGptDialog(services: AppServices, connected: Boolean, onClose: () -> Unit, onChanged: (Boolean) -> Unit) {
+    val c = WsTheme.colors
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var code by remember { mutableStateOf<dev.segually.websim.data.WebsimApi.DeviceCode?>(null) }
+    var done by remember { mutableStateOf<String?>(null) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    fun begin() {
+        err = null; code = null
+        scope.launch {
+            runCatching {
+                val dc = services.api.openaiStart(); code = dc
+                val until = kotlin.time.TimeSource.Monotonic.markNow() + kotlin.time.Duration.parse("15m")
+                while (until.hasNotPassedNow()) {
+                    kotlinx.coroutines.delay(dc.intervalSec * 1000L)
+                    val r = services.api.openaiPoll(dc)
+                    if (r != null) { done = listOfNotNull(r.first, r.second).joinToString(" · "); onChanged(true); return@runCatching }
+                }
+                error("That code expired — start the sign-in again.")
+            }.onFailure { if (it !is kotlinx.coroutines.CancellationException) { err = it.message; code = null } }
+        }
+    }
+    LaunchedEffect(Unit) { if (!connected) begin() }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onClose) {
+        val shape = RoundedCornerShape(8.dp)
+        Column(Modifier.widthIn(max = 380.dp).clip(shape).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), shape).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val grey = if (c.dark) Color(0xFF9CA3AF) else Color(0xFF4B5563)
+            @Composable fun Btn(label: String, fill: Color?, fg: Color, onTap: () -> Unit) = BasicText(label, modifier = Modifier.clip(RoundedCornerShape(4.dp)).then(if (fill != null) Modifier.background(fill) else Modifier.border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFD4D4D8), RoundedCornerShape(4.dp))).tapNoRipple(onTap).padding(horizontal = 12.dp, vertical = 8.dp), style = wsText(14f, 20f, 500, fg))
+            if (connected && done == null) {
+                BasicText("Disconnect ChatGPT", style = wsText(18f, 28f, 600, c.text))
+                BasicText("Disconnect stops builds that have access to your ChatGPT account, even if they're currently using another model. Other builds keep running.", style = wsText(14f, 20f, 400, grey))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    Btn("Cancel", null, c.text) { onClose() }
+                    Btn(if (busy) "Disconnecting…" else "Disconnect ChatGPT", Color(0xFFE5484D), Color.White) {
+                        if (!busy) { busy = true; scope.launch { runCatching { services.api.openaiDisconnect() }.onSuccess { onChanged(false); onClose() }.onFailure { services.showToast("Failed to disconnect ChatGPT"); busy = false } } }
+                    }
+                }
+            } else if (done != null) {
+                BasicText("ChatGPT connected", style = wsText(18f, 28f, 600, c.text))
+                if (done!!.isNotBlank()) BasicText(done!!, style = wsText(14f, 20f, 400, grey))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { Btn("Done", Color(0xFF3E63DD), Color.White) { onClose() } }
+            } else {
+                BasicText("Connect your ChatGPT account", style = wsText(18f, 28f, 600, c.text))
+                val dc = code
+                if (err != null) {
+                    BasicText(err!!, style = wsText(14f, 20f, 400, Color(0xFFE5484D)))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) { Btn("Close", null, c.text) { onClose() }; Btn("Try again", Color(0xFF3E63DD), Color.White) { begin() } }
+                } else if (dc == null) BasicText("Starting…", style = wsText(14f, 20f, 400, grey))
+                else {
+                    BasicText("Open ${dc.verificationUrl} on any device and enter this code to approve the connection.", style = wsText(14f, 20f, 400, grey))
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(if (c.dark) Color(0xFF262626) else Color(0xFFF3F4F6)).tapNoRipple { clipboard.setText(androidx.compose.ui.text.AnnotatedString(dc.userCode)); services.showToast("Code copied") }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        BasicText(dc.userCode, modifier = Modifier.weight(1f), style = wsText(20f, 28f, 600, c.text).copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, letterSpacing = 2.sp))
+                        LucideIcon(Lucide.Copy, 16.dp, grey)
+                    }
+                    BasicText("Waiting for approval…", style = wsText(12f, 16f, 400, grey))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { Btn("Cancel", null, c.text) { onClose() } }
+                }
+            }
+        }
+    }
 }

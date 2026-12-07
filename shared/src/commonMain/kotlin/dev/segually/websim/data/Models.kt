@@ -33,6 +33,9 @@ data class ApiProject(
     val description: String? = null,
     @SerialName("generated_description") val generatedDescription: String? = null,
     @SerialName("current_version") val currentVersion: Int? = null,
+    val visibility: String? = null,
+    @SerialName("comments_mode") val commentsMode: String? = null,
+    @SerialName("allow_automatic_improvements") val allowAutomaticImprovements: Boolean = true,
 )
 
 /** One card in a feed: `GET /feed/trending` → `feed.data[]`; likes and project lists wrap the same project. */
