@@ -1,0 +1,156 @@
+package dev.segually.websim.ui.screens
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import com.composables.icons.lucide.ChartColumn
+import com.composables.icons.lucide.Code
+import com.composables.icons.lucide.Copy
+import com.composables.icons.lucide.EllipsisVertical
+import com.composables.icons.lucide.ExternalLink
+import com.composables.icons.lucide.Flag
+import com.composables.icons.lucide.GitFork
+import com.composables.icons.lucide.Hammer
+import com.composables.icons.lucide.History
+import com.composables.icons.lucide.LayoutGrid
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.MessageSquareText
+import com.composables.icons.lucide.Settings
+import dev.segually.websim.data.AppServices
+import dev.segually.websim.data.BuilderChat
+import dev.segually.websim.data.BuilderInfo
+import dev.segually.websim.data.ProjectEntry
+import dev.segually.websim.data.rememberImage
+import dev.segually.websim.data.thumbnailSource
+import dev.segually.websim.theme.WsTheme
+import dev.segually.websim.theme.wsText
+import dev.segually.websim.ui.LucideIcon
+import dev.segually.websim.ui.components.tapNoRipple
+import kotlinx.coroutines.launch
+
+/** The site's project-tools column (`Ci` in the layout bundle): thumbnail, Build/History, Assets, Comments, Settings, ⋮, 52dp wide. */
+@Composable
+fun ProjectToolsRail(entry: ProjectEntry, services: AppServices) {
+    val p = entry.project ?: return
+    val dark = WsTheme.colors.dark
+    val mine = services.me != null && services.me == p.createdBy?.username
+    val version = entry.revision?.version ?: p.currentVersion ?: 1
+    var assets by remember(p.id) { mutableStateOf(0) }
+    LaunchedEffect(p.id, version) { runCatching { services.api.revisionFileKeys(p.id, version) }.onSuccess { assets = it.size } }
+    val scope = rememberCoroutineScope()
+    val line = if (dark) Color.White.copy(alpha = 0.1f) else Color(0xFFE5E7EB)
+    val shape = RoundedCornerShape(16.dp)
+    Column(Modifier.padding(vertical = 4.dp).width(52.dp).clip(shape).background(if (dark) Color.White.copy(alpha = 0.1f) else Color(0xFFF3F4F6))) {
+        val thumb = rememberImage(services.images, entry.thumbnailSource?.let { services.images.thumbnailUrl(it) })
+        Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).border(1.dp, line, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(Color.White)
+            .tapNoRipple { if (services.projectTab != null) services.projectTab = if (mine) "build" else "comments" }) {
+            if (thumb != null) Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        if (mine) ToolButton("Build", Lucide.Hammer, services.projectTab == "build", null) { scope.launch { services.startBuilder(p.id, p.currentVersion) } }
+        else ToolButton("History", Lucide.History, services.projectTab == "history", null) { services.toggleTab("history") }
+        ToolButton("Assets", Lucide.LayoutGrid, services.projectTab == "assets", assets.takeIf { it > 0 }) { services.toggleTab("assets") }
+        ToolButton("Comments", Lucide.MessageSquareText, services.projectTab == "comments", p.stats.comments.takeIf { it > 0 }?.toInt()) { services.toggleTab("comments") }
+        if (mine) ToolButton("Settings", Lucide.Settings, services.projectTab == "settings", null) { services.toggleTab("settings") }
+        if (services.visitedTabs.contains("source")) ToolButton("View Source", Lucide.Code, services.projectTab == "source", null) { services.toggleTab("source") }
+        if (services.visitedTabs.contains("stats")) ToolButton("Analytics", Lucide.ChartColumn, services.projectTab == "stats", null) { services.toggleTab("stats") }
+        ToolsMenu(entry, services, mine)
+    }
+}
+
+private fun AppServices.toggleTab(t: String) { projectTab = if (projectTab == t) null else t; if (projectTab != null) visitedTabs += t }
+
+@Composable
+private fun ToolButton(label: String, icon: ImageVector, active: Boolean, badge: Int?, onClick: () -> Unit) {
+    val dark = WsTheme.colors.dark
+    val ink = if (active) (if (dark) Color.White.copy(alpha = 0.8f) else Color(0xFF111827)) else (if (dark) Color.White.copy(alpha = 0.7f) else Color(0xFF4B5563))
+    Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(16.dp)).background(if (active) (if (dark) Color(0xFF525252) else Color(0xFFD1D5DB)) else Color.Transparent).tapNoRipple(onClick), contentAlignment = Alignment.Center) {
+        LucideIcon(icon, 20.dp, ink)
+        if (badge != null) Box(
+            Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp).height(16.dp).widthIn16().clip(RoundedCornerShape(8.dp))
+                .background(if (dark) Color.White.copy(alpha = 0.1f) else Color(0xFFF3F4F6)).border(0.5.dp, if (dark) Color.White.copy(alpha = 0.25f) else Color(0xFFD1D5DB), RoundedCornerShape(8.dp)).padding(horizontal = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) { BasicText(if (badge > 99) "99+" else "$badge", style = wsText(10f, 12f, 500, if (dark) Color.White.copy(alpha = 0.8f) else Color(0xFF374151))) }
+    }
+}
+
+private fun Modifier.widthIn16(): Modifier = this.then(Modifier.defaultMinSize(minWidth = 16.dp))
+
+/** The ⋮ ("share") menu from `SnowmanButton`: View Source, Analytics, Settings, History, then Copy URL, Open fullpage, Remix, Report. */
+@Composable
+private fun ToolsMenu(entry: ProjectEntry, services: AppServices, mine: Boolean) {
+    val c = WsTheme.colors
+    val p = entry.project ?: return
+    val scope = rememberCoroutineScope()
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var open by remember { mutableStateOf(false) }
+    var reporting by remember { mutableStateOf(false) }
+    val url = "https://websim.com/p/${p.id}"
+    Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(16.dp)).tapNoRipple { open = true }, contentAlignment = Alignment.Center) {
+        LucideIcon(Lucide.EllipsisVertical, 20.dp, if (c.dark) Color.White.copy(alpha = 0.7f) else Color(0xFF4B5563))
+        if (open) Popup(alignment = Alignment.TopStart, offset = IntOffset(-220, -40), onDismissRequest = { open = false }) {
+            Column(Modifier.width(200.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(vertical = 4.dp)) {
+                @Composable fun Item(label: String, icon: ImageVector, onClick: () -> Unit) = Row(Modifier.fillMaxWidth().tapNoRipple { open = false; onClick() }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LucideIcon(icon, 16.dp, c.text); BasicText(label, style = wsText(14f, 20f, 400, c.text))
+                }
+                Item("View Source", Lucide.Code) { services.toggleTab("source") }
+                Item("Project Analytics", Lucide.ChartColumn) { services.toggleTab("stats") }
+                if (mine) Item("Project Settings", Lucide.Settings) { services.toggleTab("settings") }
+                Item("History", Lucide.History) { services.toggleTab("history") }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB)))
+                Item("Copy URL", Lucide.Copy) { clipboard.setText(androidx.compose.ui.text.AnnotatedString(url)); services.showToast("Link copied to clipboard") }
+                Item("Open fullpage", Lucide.ExternalLink) { services.api.openExternal(url) }
+                if (p.currentVersion != null) Item("Remix Project", Lucide.GitFork) { scope.launch { services.startBuilder(p.id, p.currentVersion, remix = true) } }
+                Item("Report project", Lucide.Flag) { reporting = true }
+            }
+        }
+    }
+    if (reporting) ReportProjectDialog(p, services) { reporting = false }
+}
+
+/** What the right-hand column shows for a rail tab other than Comments. */
+@Composable
+internal fun ProjectSidebarTab(tab: String, entry: ProjectEntry, services: AppServices, modifier: Modifier) {
+    val p = entry.project ?: return
+    val scope = rememberCoroutineScope()
+    val version = entry.revision?.version ?: p.currentVersion ?: 1
+    val chat = remember(p.id) { BuilderChat(services.api, scope, BuilderInfo(p.id, version, "", null)) }
+    LaunchedEffect(tab, p.id) { if (tab == "source") chat.sourceVersion = version }
+    Box(modifier) {
+        when (tab) {
+            "history" -> HistoryPane(chat, services) { services.projectTab = "source"; services.visitedTabs += "source" }
+            "assets", "source" -> AssetsPane(chat, services)
+            "settings" -> ProjectSettingsPane(chat, services) { services.openProject = null }
+            "stats" -> ProjectStatsPane(p.id, services)
+        }
+    }
+}

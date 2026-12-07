@@ -122,7 +122,7 @@ internal class CommentThread(private val services: AppServices, private val proj
         if (loading || (items != null && !hasMore)) return
         loading = true
         val r = runCatching { services.api.comments(projectId, cursor, sort) }.getOrNull()
-        if (r != null) { items = items.orEmpty() + r.items.filter { n -> items.orEmpty().none { it.id == n.id } }; cursor = r.next; hasMore = r.next != null }
+        if (r != null) { r.items.forEach { c -> services.images.prefetch(c.author?.avatarUrl?.let { services.images.avatarUrl(it) }) }; items = items.orEmpty() + r.items.filter { n -> items.orEmpty().none { it.id == n.id } }; cursor = r.next; hasMore = r.next != null }
         else if (items == null) items = emptyList()
         loading = false
     }
@@ -173,7 +173,7 @@ internal class CommentThread(private val services: AppServices, private val proj
 internal fun defaultSort(p: ApiProject): String {
     val updated = parseInstant(p.updatedAt)?.toEpochMilliseconds()
     val recent = updated != null && (kotlin.time.Clock.System.now().toEpochMilliseconds() - updated) / 3_600_000.0 <= 1
-    val special = p.id == "pda104ifvdqu4tawqss9" || p.id == "9gd_z7ciobsfen4_qic3"
+    val special = p.id == dev.segually.websim.data.FEED_PROJECT_ID || p.id == "pda104ifvdqu4tawqss9" || p.id == "9gd_z7ciobsfen4_qic3"
     return if (recent || special) "created_at" else if (p.stats.comments > 50) "best" else "created_at"
 }
 
@@ -192,7 +192,7 @@ fun ProjectPage(entry: ProjectEntry, services: AppServices, landscape: Boolean, 
     val like = remember(p.id) { LikeState(services, entry, !landscape, p.stats.likes) }
     LaunchedEffect(p.id) { like.load() }
     val thread = remember(p.id) { CommentThread(services, p.id) }
-    LaunchedEffect(p.id) { thread.creatorId = p.createdBy?.id; thread.version = entry.revision?.version ?: p.currentVersion ?: 1; thread.tipTarget = p.createdBy?.username?.let { "@$it" } ?: "the project creator"; thread.sort = defaultSort(p); thread.load() }
+    LaunchedEffect(p.id) { services.projectTab = "comments"; services.visitedTabs.clear(); thread.creatorId = p.createdBy?.id; thread.version = entry.revision?.version ?: p.currentVersion ?: 1; thread.tipTarget = p.createdBy?.username?.let { "@$it" } ?: "the project creator"; thread.sort = defaultSort(p); thread.load() }
     val comments = thread.items
     if (landscape) DesktopProject(entry, services, like, thread, comments, topInset, onClose) { scope.launch { like.toggle() } }
     else MobileProject(entry, services, like, thread, comments, topInset, bottomInset, onClose) { scope.launch { like.toggle() } }
@@ -218,10 +218,9 @@ private fun DesktopProject(entry: ProjectEntry, services: AppServices, like: Lik
     Row(Modifier.fillMaxSize().background(if (c.dark) Color(0xFF111111) else Color(0xFFF3F4F6)).padding(top = topInset)) {
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
             PlayerThumb(entry, services, Modifier.widthIn(max = 784.dp).fillMaxWidth().aspectRatio(4 / 3f), ContentScale.Fit)
-            DesktopProjectMenu(entry, services, Modifier.align(Alignment.TopEnd).padding(12.dp))
         }
-        Box(Modifier.width(1.dp).fillMaxHeight().background(line))
-        Column(Modifier.width(399.dp).fillMaxHeight().background(sidebarBg)) {
+        if (services.projectTab != null) Box(Modifier.width(1.dp).fillMaxHeight().background(line))
+        if (services.projectTab != null) Column(Modifier.width(399.dp).fillMaxHeight().background(sidebarBg)) {
             Column(Modifier.fillMaxWidth().background(headerBg).padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                     UserAvatarImage(services.images, p.createdBy?.avatarUrl, 40.dp, Modifier.tapNoRipple { services.openProfileOf(p.createdBy?.username) })
@@ -260,8 +259,11 @@ private fun DesktopProject(entry: ProjectEntry, services: AppServices, like: Lik
                 if (d != null) BasicText(d, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp), style = wsText(15f, 24.375f, 400, if (c.dark) Color(0xFF9CA3AF) else Color(0xFF4B5563)))
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(line))
-            CommentsList(thread, comments, services, Modifier.weight(1f), sidePad = 8.dp)
-            NextUp(p.id, p.createdBy?.id, services)
+            val tab = services.projectTab
+            if (tab == "comments" || tab == null) {
+                CommentsList(thread, comments, services, Modifier.weight(1f), sidePad = 8.dp)
+                NextUp(p.id, p.createdBy?.id, services)
+            } else ProjectSidebarTab(tab, entry, services, Modifier.weight(1f).fillMaxWidth())
         }
     }
 }
@@ -349,7 +351,8 @@ internal fun CommentRow(comment: ApiComment, thread: CommentThread, services: Ap
     val c = WsTheme.colors
     if (comment.id in services.deletedComments) return
     val tip = comment.tip
-    val pollCard = comment.poll?.takeIf { it.v2 }
+    val anyPoll = comment.poll
+    val pollCard = anyPoll?.takeIf { it.v2 }
     Row(Modifier.fillMaxWidth().padding(horizontal = sidePad, vertical = if (tip != null) 0.dp else 4.dp).tipped(tip != null), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         UserAvatarImage(services.images, comment.author?.avatarUrl, 32.dp, Modifier.tapNoRipple { services.openProfileOf(comment.author?.username) })
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -363,8 +366,9 @@ internal fun CommentRow(comment: ApiComment, thread: CommentThread, services: Ap
                 Spacer(Modifier.weight(1f))
                 CommentMenu(comment, services)
             }
-            if (!(pollCard != null && comment.rawContent?.trim() == pollCard.question.trim())) PostBody(comment, services)
+            if (!(anyPoll != null && comment.rawContent?.trim() == anyPoll.question.trim())) PostBody(comment, services)
             if (pollCard != null) PollCardView(pollCard, comment, services)
+            else if (anyPoll != null) LegacyPollCard(anyPoll, comment, services) { e -> scope.launch { thread.toggle(comment, e) } }
             Reactions(comment, services) { e -> scope.launch { thread.toggle(comment, e) } }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.height(24.dp).tapNoRipple { replying = !replying }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { BasicText("Reply", style = wsText(12f, 16f, 500, tone(WsTheme.colors.dark))) }

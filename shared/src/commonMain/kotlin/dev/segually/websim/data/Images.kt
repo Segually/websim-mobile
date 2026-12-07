@@ -6,16 +6,37 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.decodeToImageBitmap
 import dev.segually.websim.auth.AuthManager
+import dev.segually.websim.platform.BlobCache
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+
+/** Set once by the app: pages call it with every list they load so their images are fetched before they scroll into view. */
+object Prefetch { var projects: ((List<ProjectEntry>) -> Unit)? = null }
 
 /**
  * Loads the images the site shows. Thumbnails and avatars go through the site's own Cloudflare
  * resizer (`/cdn-cgi/image/...`), with the parameters its pages use (600px wide / 64px wide).
+ *
+ * Three tiers: decoded bitmaps in memory (small), the encoded bytes in memory (large), and the encoded bytes on disk, so a
+ * second launch shows images without the network. Identical requests share one download.
  */
-class ImageLoader(private val auth: AuthManager, private val maxEntries: Int = 120) {
-    private val cache = LinkedHashMap<String, ImageBitmap>()
+class ImageLoader(private val auth: AuthManager, private val maxEntries: Int = 160) {
+    private val lock = Mutex()
+    private val decoded = LinkedHashMap<String, ImageBitmap>()
+    private val encoded = LinkedHashMap<String, ByteArray>()
+    private var encodedBytes = 0L
+    private val inFlight = HashMap<String, CompletableDeferred<ByteArray?>>()
     private val gate = Semaphore(6)
+    private val prefetchGate = Semaphore(3)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val disk: BlobCache? = auth.platform.blobCache
 
     fun thumbnailUrl(url: String) = "https://websim.com/cdn-cgi/image/width=600,format=auto,quality=80,onerror=redirect/$url"
     /** The site only resizes avatars hosted on websim.com; other hosts (Google) are used as they are. */
@@ -24,14 +45,57 @@ class ImageLoader(private val auth: AuthManager, private val maxEntries: Int = 1
         return if (host == "websim.com" || host.endsWith(".websim.com")) "https://websim.com/cdn-cgi/image/width=64,anim=false,onerror=redirect/$url" else url
     }
 
+    private suspend fun bytes(url: String, priority: Boolean): ByteArray? {
+        val (cached, waiting, mine) = lock.withLock {
+            val c = encoded[url]
+            if (c != null) { encoded.remove(url); encoded[url] = c; Triple(c, null, null) }
+            else {
+                val running = inFlight[url]
+                if (running != null) Triple(null, running, null) else CompletableDeferred<ByteArray?>().let { inFlight[url] = it; Triple(null, null, it) }
+            }
+        }
+        if (cached != null) return cached
+        if (waiting != null) return waiting.await()
+        val me = mine!!
+        var data: ByteArray? = null
+        try {
+            data = disk?.get(key(url))
+            if (data == null) {
+                data = (if (priority) gate else prefetchGate).withPermit { auth.fetchImage(url) }
+                if (data != null) disk?.put(key(url), data)
+            }
+            if (data != null) lock.withLock {
+                encoded[url] = data; encodedBytes += data.size
+                while (encodedBytes > MAX_ENCODED && encoded.size > 1) { val k = encoded.keys.first(); encodedBytes -= encoded.remove(k)!!.size }
+            }
+        } finally {
+            lock.withLock { inFlight.remove(url) }
+            me.complete(data)
+        }
+        return data
+    }
+
+    private fun key(url: String): String = url.hashCode().toUInt().toString(16) + "_" + url.length + "_" + url.takeLast(24).filter { it.isLetterOrDigit() }
+
     suspend fun load(url: String): ImageBitmap? {
-        cache[url]?.let { cache.remove(url); cache[url] = it; return it }
-        val bytes = gate.withPermit { auth.fetchImage(url) } ?: return null
-        val bmp = runCatching { bytes.decodeToImageBitmap() }.getOrNull() ?: return null
-        cache[url] = bmp
-        while (cache.size > maxEntries) cache.remove(cache.keys.first())
+        lock.withLock { decoded[url]?.let { decoded.remove(url); decoded[url] = it; return it } }
+        val data = bytes(url, true) ?: return null
+        val bmp = runCatching { data.decodeToImageBitmap() }.getOrNull() ?: return null
+        lock.withLock { decoded[url] = bmp; while (decoded.size > maxEntries) decoded.remove(decoded.keys.first()) }
         return bmp
     }
+
+    /** Fetches [url] into the byte caches (not decoded) at low priority. */
+    fun prefetch(url: String?) { if (url != null) scope.launch { bytes(url, false) } }
+
+    fun prefetchProjects(items: List<ProjectEntry>) {
+        items.forEach { e ->
+            prefetch(e.thumbnailSource?.let { thumbnailUrl(it) })
+            prefetch(e.project?.createdBy?.avatarUrl?.let { avatarUrl(it) })
+        }
+    }
+
+    private companion object { const val MAX_ENCODED = 48L * 1024 * 1024 }
 }
 
 @Composable

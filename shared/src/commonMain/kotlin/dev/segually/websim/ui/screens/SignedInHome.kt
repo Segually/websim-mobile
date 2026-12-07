@@ -207,6 +207,7 @@ fun SignedInDesktop(
                     RailButton(Lucide.Heart, onClick = { toggle(PanelKind.Likes) }, active = panel == PanelKind.Likes)
                     RailButton(Lucide.Folder, onClick = { toggle(PanelKind.Projects) }, active = panel == PanelKind.Projects)
                     RailButton(Lucide.Plus, size = 48.dp, iconSize = 24.dp, onClick = { postScope.launch { services.startBuilder() } })
+                    services.openProject?.let { ProjectToolsRail(it, services) }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     RailButton(Lucide.Bell, onClick = { services.openPage = "credits" }, active = services.openPage == "credits", badge = { if (services.hasClaimable) CountBadge(null, 8.dp, Modifier.align(Alignment.TopEnd)) }, content = { LucideIcon(WsIcons.Credits, 20.dp, s.railIcon) })

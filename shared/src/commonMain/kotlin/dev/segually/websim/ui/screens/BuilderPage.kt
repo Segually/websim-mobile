@@ -241,7 +241,7 @@ private fun ChatPane(chat: BuilderChat) {
 }
 
 @Composable
-private fun HistoryPane(chat: BuilderChat, services: AppServices, onTab: (String) -> Unit) {
+internal fun HistoryPane(chat: BuilderChat, services: AppServices, onTab: (String) -> Unit) {
     val c = WsTheme.colors
     var rows by remember { mutableStateOf<List<dev.segually.websim.data.RevisionRow>?>(null) }
     var live by remember { mutableStateOf<Int?>(null) }
@@ -315,7 +315,7 @@ private fun VersionMenu(chat: BuilderChat, services: AppServices, r: dev.seguall
 }
 
 @Composable
-private fun ProjectSettingsPane(chat: BuilderChat, services: AppServices, onClose: () -> Unit) {
+internal fun ProjectSettingsPane(chat: BuilderChat, services: AppServices, onClose: () -> Unit) {
     val c = WsTheme.colors
     val scope = rememberCoroutineScope()
     val id = chat.info.projectId
@@ -393,7 +393,7 @@ private fun BuilderComments(chat: BuilderChat, services: AppServices) {
 }
 
 @Composable
-private fun AssetsPane(chat: BuilderChat, services: AppServices) {
+internal fun AssetsPane(chat: BuilderChat, services: AppServices) {
     val c = WsTheme.colors
     var entries by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
     var viewing by remember { mutableStateOf<Pair<String, String>?>(null) }

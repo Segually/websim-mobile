@@ -67,6 +67,13 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
         builderStarting = false
     }
 
+    /** After sign-in: fetch what the sidebar panels and the credits page will show, and their images, before they are opened. */
+    suspend fun warmUp() {
+        runCatching { api.myProjects(null, "", "all") }.onSuccess { images.prefetchProjects(it.items) }
+        runCatching { api.likes(null) }.onSuccess { images.prefetchProjects(it.items) }
+        runCatching { api.publicHot(false, 0) }.onSuccess { images.prefetchProjects(it.items) }
+    }
+
     /** The site's logo link ("Go to Home", href "/"): leaves whatever page is open and shows the home feed. */
     fun goHome() {
         openProject = null; openProfile = null; openPage = null; builder = null
@@ -74,6 +81,9 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
 
     /** The project page currently open over the home screens, if any. */
     var openProject by mutableStateOf<ProjectEntry?>(null)
+    /** The project page's pinned sidebar tab (rail buttons); null = sidebar hidden. */
+    var projectTab by mutableStateOf<String?>("comments")
+    val visitedTabs = androidx.compose.runtime.mutableStateListOf<String>()
 
     /** Comments deleted this session; every list hides them. */
     val deletedComments = androidx.compose.runtime.mutableStateListOf<String>()

@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.layout.fillMaxHeight
+
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -214,4 +216,50 @@ internal fun AuthorBadge(comment: ApiComment, creatorId: String?) {
 @Composable
 internal fun SourceBadges(comment: ApiComment) {
     when (comment.source) { "api" -> SoftBadge("AI", BadgeKind.Blue); "project" -> SoftBadge("App", BadgeKind.Gray) }
+}
+
+/** The site's `hee`: a version-1 poll, voted with reactions (each option's emoji), shown as bars of the reaction counts. */
+@Composable
+internal fun LegacyPollCard(poll: PollCard, comment: ApiComment, services: AppServices, onToggle: (String) -> Unit) {
+    val dark = WsTheme.colors.dark
+    val me = services.userId
+    val expires = poll.expiresAt?.let { runCatching { kotlinx.datetime.Instant.parse(it).toEpochMilliseconds() }.getOrNull() }
+    var now by remember(comment.id) { mutableStateOf(kotlin.time.Clock.System.now().toEpochMilliseconds()) }
+    val closed = expires != null && expires <= now
+    LaunchedEffect(comment.id, closed) { while (expires != null && !closed) { delay(1000); now = kotlin.time.Clock.System.now().toEpochMilliseconds() } }
+    val names = poll.emojis.map { (it ?: "").replace(":", "") }
+    val rs = comment.reactions.filter { it.emoji.name in names }
+    val total = rs.sumOf { it.userIds.size }
+    val top = rs.maxOfOrNull { it.userIds.size } ?: 0
+    val voted = me != null && rs.any { me in it.userIds }
+    val locked = closed || me == null
+    val ink = if (dark) Color(0xFFF3F4F6) else Color(0xFF111827)
+    val soft = if (dark) Color(0xFFA3A3A3) else Color(0xFF6B7280)
+    val shape = RoundedCornerShape(8.dp)
+    Column(Modifier.padding(top = 4.dp).widthIn(max = 384.dp).fillMaxWidth().clip(shape).border(1.dp, if (dark) Color(0xFF404040) else Color(0xFFE5E7EB), shape).padding(8.dp)) {
+        BasicText(poll.question, modifier = Modifier.padding(bottom = 8.dp), style = wsText(14f, 20f, 500, ink))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            poll.options.forEachIndexed { i, label ->
+                val name = names[i]
+                val users = rs.firstOrNull { it.emoji.name == name }?.userIds ?: emptyList()
+                val pct = if (total > 0) Math.round(users.size * 100f / total) else 0
+                val win = closed && total > 0 && users.size == top && top > 0
+                val mine = me != null && me in users
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).then(if (!locked) Modifier.tapNoRipple { onToggle(name) } else Modifier.alpha(0.8f)).padding(4.dp)) {
+                    Box(Modifier.matchParentSize()) { Box(Modifier.fillMaxWidth(pct / 100f).fillMaxHeight().background((if (win) Color(0xFF60A5FA) else Color(0xFF9CA3AF)).copy(alpha = 0.4f))) }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.padding(4.dp)) { EmojiGlyph(services, name, 16.dp, ink) }
+                            BasicText(label, style = wsText(12f, 16f, if (win) 500 else 400, if (win) (if (dark) Color(0xFFDBEAFE) else Color(0xFF1E3A8A)) else ink))
+                            if (mine) BasicText("✓", modifier = Modifier.padding(start = 4.dp), style = wsText(14f, 20f, 400, ink))
+                        }
+                        BasicText("$pct%", style = wsText(12f, 16f, 400, if (win) Color(0xFF2563EB) else soft))
+                    }
+                }
+            }
+        }
+        val left = if (expires != null && !closed) (expires - now).let { ms -> val d = ms / 86_400_000; val h = ms % 86_400_000 / 3_600_000; val m = ms % 3_600_000 / 60_000; val sec = ms % 60_000 / 1000; if (d > 0) "${d}d ${h}h" else if (h > 0) "${h}h ${m}m" else if (m > 0) "${m}m ${sec}s" else "${sec}s" } else null
+        Box(Modifier.padding(top = 8.dp).fillMaxWidth().height(1.dp).background(if (dark) Color(0xFF374151) else Color(0xFFE5E7EB)))
+        BasicText("$total ${if (total == 1) "vote" else "votes"}${if (closed) " • Final results" else if (left != null) " • $left left" else ""}", modifier = Modifier.padding(top = 4.dp), style = wsText(12f, 16f, 400, soft))
+    }
 }

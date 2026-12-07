@@ -19,6 +19,8 @@ interface PlatformServices {
     fun pickMedia(onPicked: (PickedFile?) -> Unit) { onPicked(null) }
     /** Draws video frames for comment videos; null where the host has no player. */
     val videoSurface: VideoSurface? get() = null
+    /** Persistent, size-bounded byte store for downloaded images (the app's cache folder); null where there is none. */
+    val blobCache: BlobCache? get() = null
     /** Saves a remote file for the user (Android download manager, desktop save dialog). */
     fun download(url: String, fileName: String) {}
 }
@@ -41,6 +43,11 @@ class VideoState {
 interface VideoSurface {
     @androidx.compose.runtime.Composable
     fun Render(url: String, state: VideoState, modifier: androidx.compose.ui.Modifier)
+}
+
+interface BlobCache {
+    fun get(key: String): ByteArray?
+    fun put(key: String, bytes: ByteArray)
 }
 
 class PickedFile(val name: String, val mime: String, val bytes: ByteArray)

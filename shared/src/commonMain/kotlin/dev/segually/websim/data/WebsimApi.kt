@@ -389,6 +389,13 @@ class WebsimApi(private val auth: AuthManager) {
         return ((kotlinx.serialization.json.Json.parseToJsonElement(r.body) as kotlinx.serialization.json.JsonObject)["url"] as kotlinx.serialization.json.JsonPrimitive).content
     }
 
+    /** `GET /projects/:id/analytics?v1_compat=true` (the Analytics tab; the server answers 403 where the account may not view it). */
+    suspend fun projectAnalytics(projectId: String): kotlinx.serialization.json.JsonObject {
+        val r = auth.api(HttpMethod.Get, "/projects/$projectId/analytics", query = mapOf("v1_compat" to "true"))
+        if (!r.ok) throw ApiException(r.status, if (r.status == 403) "Forbidden" else "Couldn't load analytics (${r.status})")
+        return kotlinx.serialization.json.Json.parseToJsonElement(r.body) as kotlinx.serialization.json.JsonObject
+    }
+
     /** `POST /reports` `{type:"project", project_id, reason}` (site bundle, same reason keys as comments). */
     suspend fun reportProject(projectId: String, reason: String) {
         val r = auth.api(HttpMethod.Post, "/reports", body = buildJsonObject { put("type", "project"); put("reason", reason); put("project_id", projectId) }.toString())

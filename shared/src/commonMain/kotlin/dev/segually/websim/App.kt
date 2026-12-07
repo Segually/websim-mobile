@@ -63,7 +63,8 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
 
     val signedIn = state as? AuthState.SignedIn
     val services = remember(auth) { AppServices(WebsimApi(auth), ImageLoader(auth)) }
-    LaunchedEffect(signedIn?.user?.id) { services.userId = signedIn?.user?.id }
+    LaunchedEffect(services) { dev.segually.websim.data.Prefetch.projects = services.images::prefetchProjects }
+    LaunchedEffect(signedIn?.user?.id) { services.userId = signedIn?.user?.id; if (signedIn != null) services.warmUp() }
     LaunchedEffect(signedIn != null) { if (signedIn != null) showLogin = false }
     // The account socket keeps the unread dot and the credits dot current while the app is open (as the site does).
     val scope = androidx.compose.runtime.rememberCoroutineScope()

@@ -22,6 +22,7 @@ class AndroidPlatform(context: Context, override val browser: ExternalBrowser, o
     override fun sha256(input: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(input)
 
     override fun pickMedia(onPicked: (PickedFile?) -> Unit) = AndroidFilePicker.pick(app, onPicked)
+    override val blobCache: BlobCache = FileBlobCache(java.io.File(app.cacheDir, "images"))
     override val videoSurface: VideoSurface = AndroidVideoSurface
     override fun download(url: String, fileName: String) {
         runCatching {
