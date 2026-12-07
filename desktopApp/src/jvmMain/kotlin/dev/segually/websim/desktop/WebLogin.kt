@@ -2,43 +2,78 @@ package dev.segually.websim.desktop
 
 import dev.segually.websim.auth.AuthManager
 import dev.segually.websim.platform.ExternalBrowser
-import javafx.application.Platform
-import javafx.embed.swing.JFXPanel
-import javafx.scene.Scene
-import javafx.scene.web.WebView
+import me.friwi.jcefmaven.CefAppBuilder
+import me.friwi.jcefmaven.EnumProgress
+import org.cef.CefApp
+import org.cef.browser.CefBrowser
+import org.cef.browser.CefFrame
+import org.cef.handler.CefDisplayHandlerAdapter
+import org.cef.handler.CefRequestHandlerAdapter
+import org.cef.network.CefRequest
+import java.awt.BorderLayout
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
+import java.io.File
 import javax.swing.JFrame
+import javax.swing.JLabel
+import javax.swing.JPanel
+import javax.swing.JProgressBar
+import javax.swing.SwingConstants
 import javax.swing.SwingUtilities
 
 /**
- * The Linux sign-in window: the provider's login page in a WebKit view (JavaFX WebView) inside its own window.
- * Like the Android WebView screen, it takes the result straight from the redirect: as soon as the view heads for the
- * callback URL, the code is handed to [AuthManager.handleRedirect] and the window closes.
+ * The Linux sign-in window: the provider's login page in Chromium (JCEF) inside its own window, like the Android
+ * WebView screen. Real Chromium is what Google's "secure browser" check expects (an old embedded WebKit is refused).
+ * The browser engine is downloaded once (about 130 MB, from Maven Central) into `~/.cache/websim-mobile/jcef`.
+ * As soon as the view heads for the callback URL, the code goes to [AuthManager.handleRedirect] and the window closes.
  */
 class DesktopWebLogin : ExternalBrowser {
     @Volatile var auth: AuthManager? = null
     private var frame: JFrame? = null
-    /** Test hook: runs on the FX thread once the page object exists. */
-    internal var onView: ((WebView) -> Unit)? = null
+    private var cef: CefApp? = null
+
+    private fun engine(progress: (String, Int) -> Unit): CefApp {
+        cef?.let { return it }
+        val cache = File(System.getenv("XDG_CACHE_HOME") ?: "${System.getProperty("user.home")}/.cache", "websim-mobile/jcef")
+        val builder = CefAppBuilder()
+        builder.setInstallDir(cache)
+        builder.addJcefArgs("--no-sandbox")
+        builder.cefSettings.windowless_rendering_enabled = false
+        builder.setProgressHandler { state, percent ->
+            val text = when (state) {
+                EnumProgress.LOCATING -> "Looking for the browser engine…"
+                EnumProgress.DOWNLOADING -> "Downloading the browser engine (one time)…"
+                EnumProgress.EXTRACTING -> "Unpacking the browser engine…"
+                EnumProgress.INSTALL -> "Installing the browser engine…"
+                EnumProgress.INITIALIZING -> "Starting the browser…"
+                else -> "Starting the browser…"
+            }
+            progress(text, if (percent < 0f) -1 else percent.toInt())
+        }
+        return builder.build().also { cef = it }
+    }
 
     override fun open(url: String) {
         SwingUtilities.invokeLater {
             frame?.dispose()
-            System.setProperty("prism.order", "sw") // software pipeline: no GPU or GL needed
-            val panel = JFXPanel()
+            var done = false
+            var browser: CefBrowser? = null
+            val status = JLabel("Starting the browser…", SwingConstants.CENTER)
+            val bar = JProgressBar().apply { isIndeterminate = true }
+            val holder = JPanel(BorderLayout()).apply { add(status, BorderLayout.CENTER); add(bar, BorderLayout.SOUTH) }
             val f = JFrame("Sign in to websim").apply {
                 defaultCloseOperation = JFrame.DISPOSE_ON_CLOSE
                 setSize(480, 760)
                 setLocationRelativeTo(null)
-                add(panel)
+                add(holder)
             }
-            var done = false
             f.addWindowListener(object : WindowAdapter() {
-                override fun windowClosed(e: WindowEvent) { if (!done) auth?.onForeground() } // cancelled: unstick the login UI
+                override fun windowClosed(e: WindowEvent) {
+                    browser?.close(true)
+                    if (!done) auth?.onForeground() // cancelled: unstick the login UI
+                }
             })
             frame = f
-            Platform.setImplicitExit(false)
             fun fail(why: String) {
                 System.err.println("websim login: $why")
                 SwingUtilities.invokeLater {
@@ -47,30 +82,35 @@ class DesktopWebLogin : ExternalBrowser {
                     f.contentPane.revalidate(); f.contentPane.repaint()
                 }
             }
-            var loaded = false
-            val env = "session=${System.getenv("XDG_SESSION_TYPE")} display=${System.getenv("DISPLAY")} wayland=${System.getenv("WAYLAND_DISPLAY")} java=${System.getProperty("java.version")}"
-            javax.swing.Timer(15000) { if (!loaded && !done) fail("nothing was drawn within 15 seconds ($env).") }.apply { isRepeats = false; start() }
-            Platform.runLater {
-                val view = try { WebView() } catch (t: Throwable) { fail("the embedded browser (JavaFX WebView) failed to start: ${t} ($env)"); return@runLater }
-                val engine = view.engine
-                engine.loadWorker.exceptionProperty().addListener { _, _, e -> if (e != null && !done) System.err.println("websim login: load error: $e") }
-                engine.loadWorker.stateProperty().addListener { _, _, st -> if (st == javafx.concurrent.Worker.State.RUNNING || st == javafx.concurrent.Worker.State.SUCCEEDED) loaded = true; if (st == javafx.concurrent.Worker.State.FAILED && !done) fail("the page failed to load (${engine.loadWorker.exception ?: "no details"}). Check your internet connection.") }
-                // Google refuses sign-in from embedded browsers that say so; present as regular desktop Chrome.
-                engine.userAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-                engine.locationProperty().addListener { _, _, loc ->
-                    val a = auth
-                    if (!done && loc != null && a != null && a.isRedirect(loc)) {
+            f.isVisible = true
+            Thread {
+                val app = try {
+                    engine { text, pct -> SwingUtilities.invokeLater { status.text = text; bar.isIndeterminate = pct < 0; if (pct >= 0) bar.value = pct } }
+                } catch (t: Throwable) { fail("the browser engine failed to start: $t"); return@Thread }
+                SwingUtilities.invokeLater {
+                    val client = app.createClient()
+                    fun redirected(loc: String?): Boolean {
+                        val a = auth
+                        if (done || loc == null || a == null || !a.isRedirect(loc)) return false
                         done = true
-                        Platform.runLater { engine.load("about:blank") } // don't let the site's own callback page spend the code
                         a.handleRedirect(loc)
                         SwingUtilities.invokeLater { f.dispose() }
+                        return true
                     }
+                    client.addRequestHandler(object : CefRequestHandlerAdapter() {
+                        // Cancel the navigation: the site's own callback page must not spend the code.
+                        override fun onBeforeBrowse(b: CefBrowser?, fr: CefFrame?, request: CefRequest?, userGesture: Boolean, isRedirect: Boolean): Boolean = redirected(request?.url)
+                    })
+                    client.addDisplayHandler(object : CefDisplayHandlerAdapter() {
+                        override fun onAddressChange(b: CefBrowser?, fr: CefFrame?, address: String?) { redirected(address) }
+                    })
+                    val br = client.createBrowser(url, false, false)
+                    browser = br
+                    f.contentPane.removeAll()
+                    f.contentPane.add(br.uiComponent, BorderLayout.CENTER)
+                    f.contentPane.revalidate(); f.contentPane.repaint()
                 }
-                panel.scene = Scene(view)
-                engine.load(url)
-                onView?.invoke(view)
-            }
-            f.isVisible = true
+            }.start()
         }
     }
 }
