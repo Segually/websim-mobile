@@ -1,0 +1,120 @@
+package dev.segually.websim.data
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/** Shapes of `https://websim.com/api/v1` responses (read from live responses and the site's JS). */
+@Serializable
+data class ApiUser(
+    val id: String = "",
+    val username: String? = null,
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+)
+
+@Serializable
+data class ApiStats(val views: Long = 0, val likes: Long = 0, val comments: Long = 0)
+
+@Serializable
+data class ApiThumbnail(val url: String? = null, @SerialName("moderation_state") val moderationState: String? = null)
+
+@Serializable
+data class ApiProject(
+    val id: String,
+    val title: String? = null,
+    val slug: String? = null,
+    @SerialName("created_by") val createdBy: ApiUser? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    val stats: ApiStats = ApiStats(),
+    val thumbnail: ApiThumbnail? = null,
+    val posted: Boolean = false,
+    val description: String? = null,
+    @SerialName("generated_description") val generatedDescription: String? = null,
+    @SerialName("current_version") val currentVersion: Int? = null,
+)
+
+/** One card in a feed: `GET /feed/trending` → `feed.data[]`; likes and project lists wrap the same project. */
+@Serializable
+data class ApiRevision(
+    val version: Int? = null,
+    @SerialName("current_screenshot_url") val currentScreenshotUrl: String? = null,
+)
+
+@Serializable
+data class ApiSite(val id: String = "")
+
+@Serializable
+data class ApiLike(@SerialName("created_at") val createdAt: String? = null)
+
+@Serializable
+data class ProjectEntry(
+    val like: ApiLike? = null,
+    val project: ApiProject? = null,
+    @SerialName("project_revision") val revision: ApiRevision? = null,
+    val site: ApiSite? = null,
+    val cursor: String? = null,
+    @SerialName("is_multiplayer") val isMultiplayer: Boolean = false,
+)
+
+@Serializable
+data class PageMeta(
+    @SerialName("has_next_page") val hasNextPage: Boolean = false,
+    @SerialName("end_cursor") val endCursor: String? = null,
+    val offset: Int = 0,
+    val limit: Int = 0,
+)
+
+@Serializable data class EntryPage(val data: List<ProjectEntry> = emptyList(), val meta: PageMeta = PageMeta())
+@Serializable data class TrendingResponse(val feed: EntryPage = EntryPage())
+@Serializable data class LikesResponse(val likes: EntryPage = EntryPage())
+@Serializable data class UserProjectsResponse(val projects: EntryPage = EntryPage())
+
+/** Rich text segments used by notifications: text (optionally bold) and links containing text. */
+@Serializable
+data class Segment(
+    val type: String = "text",
+    val text: String? = null,
+    val bold: Boolean = false,
+    val url: String? = null,
+    val children: List<Segment> = emptyList(),
+)
+
+@Serializable
+data class ApiNotification(
+    val id: String,
+    @SerialName("created_at") val createdAt: String? = null,
+    val read: Boolean = false,
+    val archived: Boolean = false,
+    val title: List<Segment> = emptyList(),
+    val body: List<Segment> = emptyList(),
+)
+
+@Serializable data class NotificationEntry(val notification: ApiNotification, val cursor: String? = null)
+@Serializable data class NotificationMeta(@SerialName("unread_count") val unreadCount: Int = 0, @SerialName("has_next_page") val hasNextPage: Boolean = false, @SerialName("end_cursor") val endCursor: String? = null)
+@Serializable data class NotificationPage(val data: List<NotificationEntry> = emptyList(), val meta: NotificationMeta = NotificationMeta())
+@Serializable data class NotificationsResponse(val notifications: NotificationPage = NotificationPage())
+
+/** What the site's feed tabs map to (`feed` query values from its bundles). */
+enum class FeedTab(val label: String, val desktopFeed: String, val mobileFeed: String, val range: String = "all") {
+    Hot("Hot", "hot_ranked", "hot_ranked_mobile"),
+    Multiplayer("Multiplayer", "live", "live"),
+    New("New", "new", "new"),
+    Featured("Featured", "featured_desktop", "featured_mobile"),
+    ForYou("For You", "recommended", "recommended"),
+    Top("Top", "top", "top", "month"),
+}
+
+enum class FeedbackCategory(val wire: String) {
+    Bug("Bug"), FeatureRequest("Feature request"), NeedHelp("I need help"), Other("Other feedback")
+}
+
+/** The site's thumbnail choice (`y8`): the project thumbnail unless moderation flagged it, else the revision screenshot. */
+val ProjectEntry.thumbnailSource: String?
+    get() = project?.thumbnail?.takeIf { !it.url.isNullOrEmpty() && it.moderationState != "bad" }?.url ?: revision?.currentScreenshotUrl
+
+/** The site's compact counts: 1.1k, 15k. */
+fun compactCount(n: Long): String = when {
+    n >= 10_000 -> "${(n / 1000.0).let { kotlin.math.round(it).toLong() }}k"
+    n >= 1_000 -> "${(kotlin.math.round(n / 100.0) / 10.0)}k"
+    else -> n.toString()
+}

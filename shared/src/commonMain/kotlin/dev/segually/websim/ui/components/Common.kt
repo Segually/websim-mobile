@@ -143,8 +143,10 @@ fun HotChip(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun SearchPill(modifier: Modifier = Modifier) {
-    var query by remember { mutableStateOf("") }
+fun SearchPill(modifier: Modifier = Modifier, value: String? = null, onValueChange: ((String) -> Unit)? = null) {
+    var inner by remember { mutableStateOf("") }
+    val query = value ?: inner
+    val setQuery: (String) -> Unit = { inner = it; onValueChange?.invoke(it) }
     val c = WsTheme.colors
     Row(
         modifier.height(38.dp).clip(CircleShape).background(c.searchBg).border(1.dp, c.searchBorder, CircleShape).padding(horizontal = 12.dp),
@@ -155,7 +157,7 @@ fun SearchPill(modifier: Modifier = Modifier) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             BasicTextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = setQuery,
                 singleLine = true,
                 textStyle = wsText(16f, 20f),
                 cursorBrush = SolidColor(c.text),
@@ -200,16 +202,5 @@ fun PlayButton(modifier: Modifier = Modifier) {
     ) {
         LucideIcon(WsIcons.PlayFilled, 16.dp, Color.White)
         BasicText("Play", style = wsText(14f, 20f, 600, Color.White))
-    }
-}
-
-/** Placeholder avatar for the signed-in user (initial on a blue disc). */
-@Composable
-fun UserBadge(initial: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(
-        modifier.size(34.dp).clip(CircleShape).background(WsColors.Blue500).tap(onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        BasicText(initial.take(1).uppercase(), style = wsText(15f, 20f, 600, Color.White))
     }
 }

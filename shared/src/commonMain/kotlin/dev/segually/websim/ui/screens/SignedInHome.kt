@@ -1,0 +1,370 @@
+package dev.segually.websim.ui.screens
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.Bell
+import com.composables.icons.lucide.Folder
+import com.composables.icons.lucide.Heart
+import com.composables.icons.lucide.House
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.MessageSquare
+import com.composables.icons.lucide.PanelRightOpen
+import com.composables.icons.lucide.Plus
+import com.composables.icons.lucide.Search
+import com.composables.icons.lucide.SquarePlus
+import androidx.compose.foundation.lazy.rememberLazyListState
+import dev.segually.websim.data.AppServices
+import dev.segually.websim.data.FeedTab
+import dev.segually.websim.ui.components.RealCaption
+import dev.segually.websim.ui.components.ProjectCardThumb
+import dev.segually.websim.resources.Res
+import dev.segually.websim.resources.discord_icon
+import dev.segually.websim.resources.reddit_icon
+import dev.segually.websim.resources.swirl
+import dev.segually.websim.resources.twitter_icon
+import dev.segually.websim.theme.WsRadius
+import dev.segually.websim.theme.WsTheme
+import dev.segually.websim.theme.signedIn
+import dev.segually.websim.theme.wsText
+import dev.segually.websim.ui.LucideIcon
+import dev.segually.websim.ui.WsIcons
+import dev.segually.websim.ui.components.CompactCaption
+import dev.segually.websim.ui.components.CountBadge
+import dev.segually.websim.ui.components.CreateButton
+import dev.segually.websim.ui.components.BrandLockup
+import dev.segually.websim.ui.components.FeedChips
+import dev.segually.websim.ui.components.FilterChip
+import dev.segually.websim.ui.components.ProfileAvatar
+import dev.segually.websim.ui.components.ProfileMenu
+import dev.segually.websim.ui.components.ProjectCaption
+import dev.segually.websim.ui.components.ProjectThumb
+import dev.segually.websim.ui.components.SearchPill
+import dev.segually.websim.ui.components.SegmentedControl
+import dev.segually.websim.ui.components.Wordmark
+import dev.segually.websim.ui.components.tapNoRipple
+import org.jetbrains.compose.resources.painterResource
+
+/** What the signed-in screens need from the account. */
+class AccountUi(val username: String, val avatar: ImageBitmap?, val onLogout: () -> Unit)
+
+@Composable
+private fun RailButton(icon: ImageVector, size: Dp = 44.dp, iconSize: Dp = 20.dp, onClick: (() -> Unit)? = null, active: Boolean = false, badge: @Composable BoxScope.() -> Unit = {}, content: @Composable (() -> Unit)? = null) {
+    val s = WsTheme.signedIn
+    Box(Modifier.size(size).clip(RoundedCornerShape(WsRadius.Default)).then(if (active) Modifier.background(WsTheme.colors.navActiveBg) else Modifier).then(if (onClick != null) Modifier.tapNoRipple(onClick) else Modifier), contentAlignment = Alignment.Center) {
+        if (content != null) content() else LucideIcon(icon, iconSize, s.railIcon)
+        badge()
+    }
+}
+
+/** Landscape, signed in: the site's desktop design with the 60px right rail. */
+@Composable
+fun SignedInDesktop(
+    width: Dp,
+    topInset: Dp,
+    bottomInset: Dp,
+    startInset: Dp,
+    endInset: Dp,
+    account: AccountUi,
+    services: AppServices,
+) {
+    val c = WsTheme.colors
+    val s = WsTheme.signedIn
+    var menuOpen by remember { mutableStateOf(false) }
+    var tab by remember { mutableIntStateOf(0) }
+    val home = rememberHomeFeed(services, mobile = false)
+    androidx.compose.runtime.LaunchedEffect(services) { services.refreshUnread() }
+    val listState = rememberLazyListState()
+    LoadMoreOnEnd(listState, home.feed)
+    val railWidth = 60.dp
+    var panel by remember { mutableStateOf<PanelKind?>(null) }
+    fun toggle(k: PanelKind) { panel = if (panel == k) null else k }
+    val mainWidth = width - railWidth - endInset - if (panel != null) 400.dp else 0.dp
+    // grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)), gap 16, inside a 1264px-max box
+    val contentWidth = minOf(1264.dp, mainWidth - 32.dp)
+    val columns = ((contentWidth + 16.dp) / 316.dp).toInt().coerceAtLeast(1)
+    val searchMax = when {
+        width >= 1024.dp -> 450.dp
+        width >= 768.dp -> 400.dp
+        else -> 350.dp
+    }
+
+    Box(Modifier.fillMaxSize().background(c.page)) {
+        Row(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.weight(1f).fillMaxHeight().padding(start = startInset, top = topInset), state = listState) {
+                item {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.TopCenter) {
+                        Column(Modifier.widthIn(max = 1280.dp).fillMaxWidth()) {
+                            // Header
+                            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                                Row(Modifier.fillMaxWidth().height(57.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    BrandLockup()
+                                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                        SearchPill(Modifier.widthIn(max = searchMax).fillMaxWidth(), value = home.query, onValueChange = home::typed)
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Image(painterResource(Res.drawable.reddit_icon), null, Modifier.size(20.dp))
+                                        Image(painterResource(Res.drawable.twitter_icon), null, Modifier.size(20.dp))
+                                        Image(painterResource(Res.drawable.discord_icon), null, Modifier.width(20.dp).height(15.dp))
+                                        BasicText("|", style = wsText(16f, 24f, 400, c.placeholder))
+                                        BasicText("Blog", style = wsText(14f, 20f, 400, s.blog))
+                                        Spacer(Modifier.width(0.dp))
+                                        CreateButton()
+                                    }
+                                }
+                            }
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
+                            Spacer(Modifier.height(12.dp))
+                            Box(Modifier.padding(horizontal = 8.dp)) { SegmentedControl(tab, { tab = it }, desktop = true) }
+                            Spacer(Modifier.height(16.dp))
+                            Row(Modifier.padding(horizontal = 8.dp).fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                FeedChips.forEachIndexed { i, ch -> FilterChip(ch, selected = !home.searching && i == home.tab, live = i == FeedTab.Multiplayer.ordinal) { home.selectTab(i) } }
+                            }
+                            Spacer(Modifier.height(16.dp))
+                        }
+                    }
+                }
+                items(home.feed.items.chunked(columns), key = { row -> row.first().project!!.id }) { row ->
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.TopCenter) {
+                        Row(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            row.forEach { e ->
+                                Column(Modifier.weight(1f)) {
+                                    ProjectCardThumb(e, services.images, Modifier.fillMaxWidth().aspectRatio(16 / 9f))
+                                    RealCaption(e, services.images, compact = false)
+                                }
+                            }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
+                item { FeedFooter(home.feed, home.searching, onRetry = home::retry) }
+            }
+            if (panel != null) PanelFrame(Modifier.padding(top = topInset)) {
+                when (panel) {
+                    PanelKind.Notifications -> NotificationsPanel(services, onClose = { panel = null })
+                    PanelKind.Likes -> LikesPanel(services)
+                    PanelKind.Projects -> ProjectsPanel(services)
+                    null -> {}
+                }
+            }
+            // Rail
+            Row(Modifier.width(railWidth + endInset).fillMaxHeight().background(s.railBg)) {
+            Box(Modifier.width(1.dp).fillMaxHeight().background(s.railBorder))
+            Column(
+                Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp + topInset, bottom = 1.dp + bottomInset, end = endInset),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(48.dp).padding(4.dp)) {
+                        Image(painterResource(Res.drawable.swirl), null, Modifier.fillMaxSize().clip(CircleShape))
+                    }
+                    RailButton(Lucide.Bell, onClick = { toggle(PanelKind.Notifications) }, active = panel == PanelKind.Notifications, badge = { services.unreadLabel?.let { CountBadge(it, 18.dp, Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-1).dp)) } })
+                    RailButton(Lucide.Heart, onClick = { toggle(PanelKind.Likes) }, active = panel == PanelKind.Likes)
+                    RailButton(Lucide.Folder, onClick = { toggle(PanelKind.Projects) }, active = panel == PanelKind.Projects)
+                    RailButton(Lucide.Plus, size = 48.dp, iconSize = 24.dp)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    RailButton(Lucide.Bell, badge = { CountBadge(null, 8.dp, Modifier.align(Alignment.TopEnd)) }, content = { LucideIcon(WsIcons.Credits, 20.dp, s.railIcon) })
+                    RailButton(Lucide.MessageSquare)
+                    RailButton(Lucide.PanelRightOpen)
+                    Box(Modifier.size(48.dp).tapNoRipple { menuOpen = !menuOpen }.padding(8.dp)) { ProfileAvatar(account.avatar, 32.dp) }
+                }
+            }
+            }
+        }
+
+        if (menuOpen) {
+            Box(Modifier.fillMaxSize().tapNoRipple { menuOpen = false })
+            ProfileMenu(
+                account.username, account.avatar, mobile = false,
+                onLogout = { menuOpen = false; account.onLogout() },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = railWidth + endInset + 1.5.dp, bottom = 10.dp + bottomInset),
+            )
+        }
+    }
+}
+
+@Composable
+private fun NavButton(icon: ImageVector, active: Boolean, onClick: (() -> Unit)? = null, badge: @Composable BoxScope.() -> Unit = {}) {
+    val c = WsTheme.colors
+    Box(
+        Modifier.size(56.dp).clip(RoundedCornerShape(WsRadius.Default)).then(if (active) Modifier.background(c.navActiveBg) else Modifier).then(if (onClick != null) Modifier.tapNoRipple(onClick) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        LucideIcon(icon, 28.dp, if (active) c.navActiveIcon else c.navIcon, strokeWidth = 1.5f)
+        badge()
+    }
+}
+
+/** Portrait, signed in: the site's mobile design with the five-item bottom bar. */
+@Composable
+fun SignedInMobile(
+    width: Dp,
+    topInset: Dp,
+    bottomInset: Dp,
+    account: AccountUi,
+    services: AppServices,
+) {
+    val c = WsTheme.colors
+    val s = WsTheme.signedIn
+    var menuOpen by remember { mutableStateOf(false) }
+    var tab by remember { mutableIntStateOf(0) }
+    var searchOpen by remember { mutableStateOf(false) }
+    var mobileTab by remember { mutableStateOf<PanelKind?>(null) }
+    fun open(k: PanelKind?) { mobileTab = k; if (k != null) menuOpen = false }
+    val home = rememberHomeFeed(services, mobile = true)
+    androidx.compose.runtime.LaunchedEffect(services) { services.refreshUnread() }
+    val listState = rememberLazyListState()
+    LoadMoreOnEnd(listState, home.feed)
+
+    Box(Modifier.fillMaxSize().background(c.page)) {
+        Column(Modifier.fillMaxSize()) {
+            if (mobileTab != null) Box(Modifier.weight(1f).fillMaxWidth().padding(top = topInset)) {
+                when (mobileTab) {
+                    PanelKind.Notifications -> NotificationsPanel(services, onClose = { open(null) }, mobile = true)
+                    PanelKind.Projects -> ProjectsPanel(services, mobile = true)
+                    else -> {}
+                }
+            } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
+                item {
+                    Column(Modifier.fillMaxWidth().background(c.header).padding(top = topInset)) {
+                        if (searchOpen) {
+                            MobileSearchBar(home.query, home::typed, onCancel = { searchOpen = false; home.typed("") })
+                        } else {
+                            Row(Modifier.fillMaxWidth().height(52.2.dp).padding(start = 14.dp, end = 12.dp, top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Wordmark(24f, 36f, 0.1f, c.headerWordmark)
+                                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { SegmentedControl(tab, { tab = it }, desktop = false) }
+                                Box(
+                                    Modifier.size(36.dp).clip(CircleShape).background(c.searchBg).border(1.dp, c.searchBorder, CircleShape).tapNoRipple { searchOpen = true },
+                                    contentAlignment = Alignment.Center,
+                                ) { LucideIcon(Lucide.Search, 16.dp, c.muted) }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
+                    }
+                }
+                item {
+                    Row(Modifier.padding(top = 8.dp, bottom = 12.dp).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FeedChips.forEachIndexed { i, ch -> FilterChip(ch, selected = !home.searching && i == home.tab, live = i == FeedTab.Multiplayer.ordinal) { home.selectTab(i) } }
+                    }
+                }
+                items(home.feed.items.chunked(2), key = { row -> row.first().project!!.id }) { row ->
+                    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { e ->
+                            Column(Modifier.weight(1f)) {
+                                ProjectCardThumb(e, services.images, Modifier.fillMaxWidth().aspectRatio(4 / 3f))
+                                RealCaption(e, services.images, compact = true)
+                            }
+                        }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+                item { FeedFooter(home.feed, home.searching, onRetry = home::retry) }
+            }
+            Column(Modifier.fillMaxWidth().background(c.navBg)) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(c.navBorder))
+                Row(Modifier.fillMaxWidth().height(56.dp), horizontalArrangement = Arrangement.SpaceAround, verticalAlignment = Alignment.CenterVertically) {
+                    NavButton(Lucide.House, active = mobileTab == null, onClick = { open(null) })
+                    NavButton(Lucide.Folder, active = mobileTab == PanelKind.Projects, onClick = { open(PanelKind.Projects) })
+                    NavButton(Lucide.SquarePlus, active = false)
+                    NavButton(Lucide.Bell, active = mobileTab == PanelKind.Notifications, onClick = { open(PanelKind.Notifications) }, badge = { services.unreadLabel?.let { CountBadge(it, 16.dp, Modifier.align(Alignment.TopEnd).offset(x = (-8).dp, y = 8.dp)) } })
+                    Box(Modifier.size(56.dp).tapNoRipple { menuOpen = !menuOpen }, contentAlignment = Alignment.Center) {
+                        ProfileAvatar(account.avatar, 32.dp)
+                        CountBadge(null, 8.dp, Modifier.align(Alignment.TopEnd).offset(x = (-10).dp, y = 10.dp))
+                    }
+                }
+                Spacer(Modifier.height(bottomInset))
+            }
+        }
+        if (menuOpen) {
+            Box(Modifier.fillMaxSize().tapNoRipple { menuOpen = false })
+            ProfileMenu(
+                account.username, account.avatar, mobile = true,
+                onLogout = { menuOpen = false; account.onLogout() },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 13.dp, bottom = 68.dp + bottomInset),
+            )
+        }
+    }
+}
+
+
+@Composable
+private fun FeedFooter(feed: dev.segually.websim.data.PagedFeed, searching: Boolean, onRetry: () -> Unit) {
+    val c = WsTheme.colors
+    val err = feed.error
+    if (err != null) {
+        Column(Modifier.fillMaxWidth().padding(16.dp).tapNoRipple(onRetry), horizontalAlignment = Alignment.CenterHorizontally) {
+            BasicText(if (searching) "Search error: $err" else err, style = wsText(14f, 20f, 400, c.muted))
+        }
+    } else if (searching && !feed.loading && feed.items.isEmpty()) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            BasicText("No results found", style = wsText(20f, 28f, 600, c.muted))
+            BasicText("Try adjusting your search query", modifier = Modifier.padding(top = 4.dp), style = wsText(14f, 20f, 400, c.muted))
+        }
+    }
+}
+
+/** The mobile header while searching: the field with a blue ring, and Cancel. */
+@Composable
+private fun MobileSearchBar(value: String, onChange: (String) -> Unit, onCancel: () -> Unit) {
+    val c = WsTheme.colors
+    val s = WsTheme.signedIn
+    val focus = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 2.dp).height(42.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).height(42.dp).clip(CircleShape).background(c.searchBg).border(1.dp, androidx.compose.ui.graphics.Color(0xFF60A5FA).copy(alpha = 0.7f), CircleShape).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LucideIcon(Lucide.Search, 15.dp, c.muted)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                androidx.compose.foundation.text.BasicTextField(
+                    value = value, onValueChange = onChange, singleLine = true,
+                    textStyle = wsText(16f, 24f), cursorBrush = androidx.compose.ui.graphics.SolidColor(c.text),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
+                if (value.isEmpty()) BasicText("Search...", style = wsText(16f, 24f, color = c.placeholder))
+            }
+        }
+        BasicText("Cancel", modifier = Modifier.tapNoRipple(onCancel), style = wsText(14f, 20f, 600, if (c.dark) androidx.compose.ui.graphics.Color(0xFF60A5FA) else androidx.compose.ui.graphics.Color(0xFF2563EB)))
+    }
+}

@@ -7,9 +7,11 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
+import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.readRawBytes
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.URLBuilder
@@ -150,6 +152,27 @@ class AuthManager(
         return session?.accessToken
     }
 
+    /** Result of an authenticated call to the websim API. */
+    class ApiResponse(val status: Int, val body: String) { val ok get() = status in 200..299 }
+
+    /** Calls `/api/v1[path]` with the current bearer token; retries once after a 401 with a forced refresh. */
+    suspend fun api(method: io.ktor.http.HttpMethod, path: String, query: Map<String, String> = emptyMap(), body: String? = null): ApiResponse {
+        suspend fun once(token: String?): ApiResponse {
+            val r = http.request("$apiOrigin/api/v1$path") {
+                this.method = method
+                query.forEach { (k, v) -> parameter(k, v) }
+                header(HttpHeaders.Accept, "application/json")
+                if (token != null) header(HttpHeaders.Authorization, "Bearer $token")
+                if (body != null) { contentType(ContentType.Application.Json); setBody(body) }
+            }
+            return ApiResponse(r.status.value, r.bodyAsText())
+        }
+        val first = once(accessToken())
+        if (first.status != 401 || session == null) return first
+        refresh(force = true)
+        return once(session?.accessToken)
+    }
+
     fun signOut() {
         val s = session
         refreshJob?.cancel()
@@ -269,7 +292,8 @@ class AuthManager(
     }
 
     private fun publishSignedIn(s: Session, username: String?) {
-        _state.value = AuthState.SignedIn(AuthUser(s.userId, username, s.email))
+        val prev = (_state.value as? AuthState.SignedIn)?.user?.takeIf { it.id == s.userId }
+        _state.value = AuthState.SignedIn(AuthUser(s.userId, username, s.email, prev?.avatarUrl))
     }
 
     private suspend fun loadProfile() {
@@ -284,7 +308,20 @@ class AuthManager(
         if (!response.status.isSuccess()) return
         val user = runCatching { json.decodeFromString<ProfileResponse>(response.bodyAsText()).user }.getOrNull() ?: return
         val s = session ?: return
-        _state.value = AuthState.SignedIn(AuthUser(user.id.ifEmpty { s.userId }, user.username, s.email))
+        _state.value = AuthState.SignedIn(AuthUser(user.id.ifEmpty { s.userId }, user.username, s.email, user.avatarUrl))
+    }
+
+    /** Downloads a profile image (https only, size-capped). No credentials are attached. */
+    suspend fun fetchImage(url: String): ByteArray? {
+        if (!url.startsWith("https://")) return null
+        return try {
+            val r = http.get(url)
+            if (!r.status.isSuccess()) null else r.readRawBytes().takeIf { it.size <= 4_000_000 }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            null
+        }
     }
 
     private fun fail(message: String) {

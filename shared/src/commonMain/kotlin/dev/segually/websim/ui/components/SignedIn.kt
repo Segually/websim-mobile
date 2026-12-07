@@ -1,0 +1,215 @@
+package dev.segually.websim.ui.components
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.composables.icons.lucide.ChartColumn
+import com.composables.icons.lucide.Gem
+import com.composables.icons.lucide.House
+import com.composables.icons.lucide.Heart
+import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.LogOut
+import com.composables.icons.lucide.MessageSquare
+import com.composables.icons.lucide.Newspaper
+import com.composables.icons.lucide.Radio
+import com.composables.icons.lucide.Settings
+import com.composables.icons.lucide.Star
+import com.composables.icons.lucide.Trophy
+import com.composables.icons.lucide.TrendingUp
+import dev.segually.websim.theme.WsRadius
+import dev.segually.websim.theme.WsTheme
+import dev.segually.websim.theme.signedIn
+import dev.segually.websim.theme.wsText
+import dev.segually.websim.ui.LucideIcon
+import dev.segually.websim.ui.WsIcons
+
+fun Modifier.tapNoRipple(onClick: () -> Unit) =
+    clickable(interactionSource = MutableInteractionSource(), indication = null, onClick = onClick)
+
+/** Loads the signed-in user's profile picture through [load]; null until it arrives. */
+@Composable
+fun rememberAvatar(url: String?, load: suspend (String) -> ImageBitmap?): ImageBitmap? {
+    val state by produceState<ImageBitmap?>(null, url) { value = if (url == null) null else load(url) }
+    return state
+}
+
+/** Profile picture: 1px ring + circular image (the site's `rounded-full border` wrapper). */
+@Composable
+fun ProfileAvatar(image: ImageBitmap?, size: Dp, modifier: Modifier = Modifier) {
+    val c = WsTheme.colors
+    Box(modifier.size(size).clip(CircleShape).border(1.dp, c.avatarBorder, CircleShape).padding(1.dp).clip(CircleShape).background(c.thumbBg)) {
+        if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
+}
+
+/** Radix red solid badge. */
+@Composable
+fun CountBadge(text: String?, size: Dp, modifier: Modifier = Modifier) {
+    val s = WsTheme.signedIn
+    Box(modifier.size(size).clip(CircleShape).background(s.badge).border(1.dp, s.badgeBorder, CircleShape), contentAlignment = Alignment.Center) {
+        if (text != null) BasicText(text, style = wsText(12f, 16f, 500, Color.White))
+    }
+}
+
+@Composable
+fun SegmentedControl(
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    desktop: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val s = WsTheme.signedIn
+    val outer = if (desktop) RoundedCornerShape(12.dp) else CircleShape
+    val inner = if (desktop) RoundedCornerShape(7.dp) else CircleShape
+    val itemW = if (desktop) 99.5.dp else 48.dp
+    val itemH = if (desktop) 32.dp else 28.dp
+    Box(modifier.clip(outer).background(s.segBg).border(1.dp, s.segBorder, outer).padding(4.dp)) {
+        Box(
+            Modifier.offset(x = itemW * selected).size(itemW, itemH)
+                .border(1.dp, Color(0xFF3B82F6).copy(alpha = 0.7f), inner).clip(inner).background(s.segIndicatorBg),
+        )
+        Row {
+            listOf(Lucide.House to "Home", Lucide.Newspaper to "Feed").forEachIndexed { i, (icon, label) ->
+                val color = if (i == selected) s.segActive else s.segInactive
+                Row(
+                    Modifier.size(itemW, itemH).tapNoRipple { onSelect(i) },
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LucideIcon(icon, if (desktop) 15.dp else 16.dp, color)
+                    if (desktop) BasicText(label, style = wsText(14f, 20f, 600, color, -0.025f))
+                }
+            }
+        }
+    }
+}
+
+data class Chip(val label: String, val icon: ImageVector)
+
+val FeedChips = listOf(
+    Chip("Hot", Lucide.TrendingUp),
+    Chip("Multiplayer", Lucide.Radio),
+    Chip("New", Lucide.Newspaper),
+    Chip("Featured", Lucide.Star),
+    Chip("For You", Lucide.Heart),
+    Chip("Top", Lucide.Trophy),
+)
+
+@Composable
+fun FilterChip(chip: Chip, selected: Boolean, live: Boolean = false, onClick: () -> Unit) {
+    val s = WsTheme.signedIn
+    Row(
+        Modifier.height(32.dp).clip(CircleShape).background(if (selected) s.chipSelBg else s.chipBg)
+            .border(1.dp, if (selected) s.chipSelBorder else s.chipBorder, CircleShape)
+            .tapNoRipple(onClick).padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LucideIcon(chip.icon, 14.dp, if (selected && live) (if (WsTheme.colors.dark) Color(0xFFF87171) else Color(0xFFEF4444)) else if (selected) s.chipSelIcon else s.chipIcon)
+        BasicText(chip.label, maxLines = 1, style = wsText(14f, 20f, 400, if (selected) s.chipSelText else s.chipText))
+    }
+}
+
+private class MenuEntry(val icon: ImageVector?, val label: String, val note: String? = null, val dot: Boolean = false, val logout: Boolean = false)
+
+private fun entries(mobile: Boolean) = buildList {
+    add(MenuEntry(Lucide.Gem, "Upgrade Plan", "(free)"))
+    add(MenuEntry(Lucide.ChartColumn, "Creator Dashboard"))
+    add(MenuEntry(Lucide.MessageSquare, "Feedback"))
+    if (mobile) add(MenuEntry(null, "Credits", dot = true))
+    add(MenuEntry(Lucide.Settings, "Settings"))
+    add(MenuEntry(Lucide.LogOut, "Logout", logout = true))
+}
+
+/** The account popover. Only Logout does anything; the other entries are placeholders. */
+@Composable
+fun ProfileMenu(username: String, avatar: ImageBitmap?, mobile: Boolean, onLogout: () -> Unit, modifier: Modifier = Modifier) {
+    val s = WsTheme.signedIn
+    val items = entries(mobile)
+    if (mobile) {
+        val shape = RoundedCornerShape(WsRadius.Default)
+        Column(
+            modifier.width(280.dp).shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
+                .clip(shape).background(s.menuBgMobile).border(1.dp, s.menuBorderMobile, shape).padding(4.dp),
+        ) {
+            Row(Modifier.fillMaxWidth().height(68.dp).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                ProfileAvatar(avatar, 40.dp)
+                Column {
+                    BasicText(username, maxLines = 1, style = wsText(16f, 24f, 500, s.menuText))
+                    BasicText("My Profile", style = wsText(14f, 20f, 400, s.menuSub))
+                }
+            }
+            Column(Modifier.padding(top = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items.forEach { e ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(shape).tapNoRipple { if (e.logout) onLogout() }.padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box {
+                            if (e.icon != null) LucideIcon(e.icon, 22.dp, s.menuIcon) else LucideIcon(WsIcons.Credits, 22.dp, s.menuIcon)
+                            if (e.dot) CountBadge(null, 6.dp, Modifier.offset(x = 20.dp, y = (-4).dp))
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            BasicText(e.label, style = wsText(14f, 20f, 400, s.menuText))
+                            if (e.note != null) BasicText(e.note, modifier = Modifier.padding(start = 4.dp), style = wsText(12f, 16f, 400, s.menuSub))
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        val shape = RoundedCornerShape(8.dp)
+        Column(
+            modifier.width(272.dp).shadow(14.dp, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.25f))
+                .clip(shape).background(s.menuBgDesktop).padding(4.dp),
+        ) {
+            Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                ProfileAvatar(avatar, 32.dp)
+                BasicText("My Profile", style = wsText(16f, 24f, 400, s.menuText))
+            }
+            Column(Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items.forEach { e ->
+                    Row(
+                        Modifier.fillMaxWidth().height(40.dp).tapNoRipple { if (e.logout) onLogout() }.padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LucideIcon(e.icon!!, 20.dp, s.menuIcon)
+                        BasicText(e.label, style = wsText(16f, 24f, 400, s.menuText))
+                        if (e.note != null) BasicText(e.note, modifier = Modifier.padding(start = 0.dp), style = wsText(12f, 16f, 400, s.menuSub))
+                    }
+                }
+            }
+        }
+    }
+}

@@ -20,7 +20,7 @@ data class Session(
 )
 
 /** Profile from `GET /api/v1/user`. */
-data class AuthUser(val id: String, val username: String?, val email: String?)
+data class AuthUser(val id: String, val username: String?, val email: String?, val avatarUrl: String? = null)
 
 sealed interface AuthState {
     data object Loading : AuthState
@@ -45,7 +45,11 @@ internal data class SupabaseUser(val id: String = "", val email: String? = null)
 internal data class ProfileResponse(val user: ProfileUser? = null)
 
 @Serializable
-internal data class ProfileUser(val id: String = "", val username: String? = null)
+internal data class ProfileUser(
+    val id: String = "",
+    val username: String? = null,
+    @SerialName("avatar_url") val avatarUrl: String? = null,
+)
 
 @Serializable
 internal data class SupabaseError(

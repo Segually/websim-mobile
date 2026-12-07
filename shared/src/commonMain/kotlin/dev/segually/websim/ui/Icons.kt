@@ -115,6 +115,11 @@ object WsIcons {
         }
     }
 
+    /** The site's CreditsIcon (filled diamond). */
+    val Credits: ImageVector by lazy {
+        vector("Credits", 24f) { fillPath("M12 22L6 12L12 2L18 12Z", Color.Black) }
+    }
+
     val Google: ImageVector by lazy { multiColor("Google", GlyphData.google) }
     val Discord: ImageVector by lazy { multiColor("Discord", GlyphData.discord) }
 

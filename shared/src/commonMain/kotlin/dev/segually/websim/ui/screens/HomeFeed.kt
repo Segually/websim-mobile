@@ -1,0 +1,63 @@
+package dev.segually.websim.ui.screens
+
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import dev.segually.websim.data.AppServices
+import dev.segually.websim.data.FeedTab
+import dev.segually.websim.data.PagedFeed
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
+
+/** Which feed the home screen shows: one of the tabs, or search results while a query is typed. */
+class HomeFeedState(private val services: AppServices, private val scope: CoroutineScope, private val mobile: Boolean) {
+    var tab by mutableIntStateOf(0); private set
+    var query by mutableStateOf(""); private set
+    var feed by mutableStateOf(build(FeedTab.Hot, "")); private set
+    private var applied = ""
+
+    init { feed.loadMore() }
+
+    private fun build(tab: FeedTab, q: String) = PagedFeed(scope) { cursor ->
+        val offset = cursor?.toInt() ?: 0
+        if (q.isBlank()) services.api.feed(tab, mobile, offset) else services.api.search(q, offset)
+    }
+
+    private fun rebuild() { feed = build(FeedTab.entries[tab], applied).also { it.loadMore() } }
+
+    fun selectTab(i: Int) { tab = i; query = ""; applied = ""; rebuild() }
+    fun typed(q: String) { query = q }
+    fun applyQuery(q: String) { val t = q.trim(); if (t != applied) { applied = t; rebuild() } }
+    val searching get() = applied.isNotBlank()
+    fun retry() = feed.loadMore()
+}
+
+@Composable
+fun rememberHomeFeed(services: AppServices, mobile: Boolean): HomeFeedState {
+    val scope = rememberCoroutineScope()
+    val state = remember(services, mobile) { HomeFeedState(services, scope, mobile) }
+    LaunchedEffect(state, state.query) {
+        if (state.query.isNotBlank()) delay(350)
+        state.applyQuery(state.query)
+    }
+    return state
+}
+
+/** Loads the next page when the list scrolls within [lead] rows of its end. */
+@Composable
+fun LoadMoreOnEnd(listState: LazyListState, feed: PagedFeed, lead: Int = 3) {
+    LaunchedEffect(listState, feed) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - lead
+        }.collect { nearEnd -> if (nearEnd) feed.loadMore() }
+    }
+}

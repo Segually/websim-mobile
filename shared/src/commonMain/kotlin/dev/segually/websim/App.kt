@@ -21,11 +21,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import dev.segually.websim.auth.AuthManager
 import dev.segually.websim.auth.AuthState
+import dev.segually.websim.data.AppServices
+import dev.segually.websim.data.ImageLoader
+import dev.segually.websim.data.WebsimApi
 import dev.segually.websim.theme.DarkPalette
 import dev.segually.websim.theme.LightPalette
 import dev.segually.websim.theme.LocalWsPalette
 import dev.segually.websim.theme.WsTheme
-import dev.segually.websim.ui.components.UserBadge
+import dev.segually.websim.ui.components.rememberAvatar
+import dev.segually.websim.ui.screens.AccountUi
+import dev.segually.websim.ui.screens.SignedInDesktop
+import dev.segually.websim.ui.screens.SignedInMobile
+import org.jetbrains.compose.resources.decodeToImageBitmap
 import dev.segually.websim.ui.screens.DesktopHome
 import dev.segually.websim.ui.screens.LoginDialog
 import dev.segually.websim.ui.screens.MobileHome
@@ -47,34 +54,54 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
     var showLogin by remember { mutableStateOf(startWithLogin) }
 
     val signedIn = state as? AuthState.SignedIn
+    val services = remember(auth) { AppServices(WebsimApi(auth), ImageLoader(auth)) }
     LaunchedEffect(signedIn != null) { if (signedIn != null) showLogin = false }
 
     val insets = WindowInsets.systemBars.union(WindowInsets.displayCutout).asPaddingValues()
     val dir = LocalLayoutDirection.current
-    val account: @Composable () -> Unit = {
-        UserBadge(signedIn?.user?.username ?: signedIn?.user?.email ?: "?", onClick = { auth.signOut() })
+    val avatar = rememberAvatar(signedIn?.user?.avatarUrl) { url ->
+        auth.fetchImage(url)?.let { bytes -> runCatching { bytes.decodeToImageBitmap() }.getOrNull() }
     }
+    val account = signedIn?.let { AccountUi(it.user.username ?: it.user.email ?: "", avatar) { auth.signOut() } }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(WsTheme.colors.page)) {
         val landscape = maxWidth > maxHeight
-        if (landscape) {
+        if (landscape && account != null) {
+            SignedInDesktop(
+                width = maxWidth,
+                topInset = insets.calculateTopPadding(),
+                bottomInset = insets.calculateBottomPadding(),
+                startInset = insets.calculateLeftPadding(dir),
+                endInset = insets.calculateRightPadding(dir),
+                account = account,
+                services = services,
+            )
+        } else if (account != null) {
+            SignedInMobile(
+                width = maxWidth,
+                topInset = insets.calculateTopPadding(),
+                bottomInset = insets.calculateBottomPadding(),
+                account = account,
+                services = services,
+            )
+        } else if (landscape) {
             DesktopHome(
                 width = maxWidth,
                 topInset = insets.calculateTopPadding(),
                 startInset = insets.calculateLeftPadding(dir),
                 endInset = insets.calculateRightPadding(dir),
-                account = account,
+                account = {},
                 onLogIn = { showLogin = true },
-                loggedIn = signedIn != null,
+                loggedIn = false,
             )
         } else {
             MobileHome(
                 width = maxWidth,
                 topInset = insets.calculateTopPadding(),
                 bottomInset = insets.calculateBottomPadding(),
-                account = account,
+                account = {},
                 onLogIn = { showLogin = true },
-                loggedIn = signedIn != null,
+                loggedIn = false,
             )
         }
 
