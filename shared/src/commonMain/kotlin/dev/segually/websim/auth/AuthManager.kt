@@ -1,5 +1,7 @@
 package dev.segually.websim.auth
 
+import io.ktor.client.request.forms.submitFormWithBinaryData
+import io.ktor.http.Headers
 import dev.segually.websim.platform.PlatformServices
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
@@ -201,6 +203,29 @@ class AuthManager(
                 header(HttpHeaders.Accept, "application/json")
                 if (token != null) header(HttpHeaders.Authorization, "Bearer $token")
                 if (body != null) { contentType(ContentType.Application.Json); setBody(body) }
+            }
+            return ApiResponse(r.status.value, r.bodyAsText())
+        }
+        val first = once(accessToken())
+        if (first.status != 401 || session == null) return first
+        refresh(force = true)
+        return once(session?.accessToken)
+    }
+
+    /** Multipart upload with one `file` part (what the site's blob uploader sends). */
+    suspend fun upload(path: String, fileName: String, mime: String, bytes: ByteArray): ApiResponse {
+        suspend fun once(token: String?): ApiResponse {
+            val r = http.submitFormWithBinaryData(
+                url = "$apiOrigin/api/v1$path",
+                formData = io.ktor.client.request.forms.formData {
+                    append("file", bytes, Headers.build {
+                        append(HttpHeaders.ContentType, mime)
+                        append(HttpHeaders.ContentDisposition, "filename=\"${fileName.replace('"', '_')}\"")
+                    })
+                },
+            ) {
+                header(HttpHeaders.Accept, "application/json")
+                if (token != null) header(HttpHeaders.Authorization, "Bearer $token")
             }
             return ApiResponse(r.status.value, r.bodyAsText())
         }

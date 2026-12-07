@@ -89,6 +89,19 @@ private class DesktopPlatform(override val background: DesktopBackground, overri
     )
     override fun randomBytes(size: Int): ByteArray = ByteArray(size).also(random::nextBytes)
     override fun sha256(input: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(input)
+
+    override val videoSurface: dev.segually.websim.platform.VideoSurface = DesktopVideoSurface
+    override fun download(url: String, fileName: String) = desktopDownload(url, fileName)
+
+    override fun pickMedia(onPicked: (dev.segually.websim.platform.PickedFile?) -> Unit) {
+        Thread {
+            val dialog = java.awt.FileDialog(null as java.awt.Frame?, "Add image or video", java.awt.FileDialog.LOAD)
+            dialog.setFilenameFilter { _, name -> name.lowercase().substringAfterLast('.') in setOf("png", "jpg", "jpeg", "gif", "webp", "mp4", "webm", "mov") }
+            dialog.isVisible = true
+            val f = dialog.file?.let { File(dialog.directory, it) }
+            onPicked(f?.let { dev.segually.websim.platform.PickedFile(it.name, java.net.URLConnection.guessContentTypeFromName(it.name) ?: "application/octet-stream", it.readBytes()) })
+        }.start()
+    }
 }
 
 fun main() {

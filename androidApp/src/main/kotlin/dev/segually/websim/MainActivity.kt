@@ -11,6 +11,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        val picker = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> dev.segually.websim.platform.AndroidFilePicker.deliver(uri) }
+        dev.segually.websim.platform.AndroidFilePicker.launcher = { picker.launch(arrayOf("image/*", "video/*", "application/mp4")) }
         setContent { App(auth) }
     }
 

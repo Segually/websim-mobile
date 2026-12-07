@@ -1,6 +1,8 @@
 package dev.segually.websim.data
 
 import kotlinx.serialization.SerialName
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.Serializable
 
 /** Shapes of `https://websim.com/api/v1` responses (read from live responses and the site's JS). */
@@ -11,6 +13,7 @@ data class ApiUser(
     @SerialName("avatar_url") val avatarUrl: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("discord_username") val discordUsername: String? = null,
+    @SerialName("is_admin") val isAdmin: Boolean = false,
 )
 
 @Serializable
@@ -158,7 +161,37 @@ data class ApiComment(
     @SerialName("post_presentation") val presentation: ApiPresentation? = null,
     val deleted: Boolean = false,
     val source: String? = null,
+    @SerialName("raw_content") val rawContent: String? = null,
+    @SerialName("parent_comment_id") val parentCommentId: String? = null,
+    val pinned: Boolean = false,
+    @SerialName("pinned_by") val pinnedBy: ApiUser? = null,
+    @SerialName("card_data") val cardData: kotlinx.serialization.json.JsonObject? = null,
 )
+
+private fun kotlinx.serialization.json.JsonObject.str(k: String) = (this[k] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
+private fun kotlinx.serialization.json.JsonObject.int(k: String) = (this[k] as? kotlinx.serialization.json.JsonPrimitive)?.intOrNull
+
+/** `card_data.type == "tip_comment"`: credits spent and what the recipient got (read from the live payload). */
+class TipCard(val creditsSpent: Int, val tipAmount: Int?)
+val ApiComment.tip: TipCard? get() = cardData?.takeIf { it.str("type") == "tip_comment" }?.let { TipCard(it.int("credits_spent") ?: 0, it.int("tip_amount")) }
+
+/** `card_data.type == "poll"` with `version: 2` (votes live behind `/poll`); version 1 polls vote with reactions. */
+class PollCard(val question: String, val options: List<String>, val emojis: List<String?>, val expiresAt: String?, val v2: Boolean)
+val ApiComment.poll: PollCard? get() {
+    val d = cardData?.takeIf { it.str("type") == "poll" } ?: return null
+    val opts = (d["options"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it as? kotlinx.serialization.json.JsonObject } ?: return null
+    return PollCard(d.str("question") ?: "", opts.map { it.str("label") ?: "" }, opts.map { it.str("emoji") }, d.str("expires_at"), d.int("version") == 2)
+}
+
+/** `GET /projects/:id/comments/:cid/poll` → `{poll: {counts|null, total, my_vote|null, closed, as_of}}` (verified live). */
+@Serializable data class PollState(
+    val counts: List<Int>? = null,
+    val total: Int = 0,
+    @SerialName("my_vote") val myVote: Int? = null,
+    val closed: Boolean = false,
+    @SerialName("as_of") val asOf: String? = null,
+)
+@Serializable data class PollResponse(val poll: PollState)
 
 @Serializable data class PostEntry(val comment: ApiComment)
 @Serializable data class PostsResponse(

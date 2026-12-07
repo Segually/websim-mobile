@@ -17,6 +17,8 @@ class ProjectPage(val items: List<ProjectEntry>, val next: String?)
 
 /** Typed calls to `https://websim.com/api/v1`; every endpoint here was checked against the live API. */
 class WebsimApi(private val auth: AuthManager) {
+    val platform get() = auth.platform
+
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     private suspend inline fun <reified T> get(path: String, query: Map<String, String> = emptyMap()): T {
@@ -113,8 +115,9 @@ class WebsimApi(private val auth: AuthManager) {
     }
 
     /** `GET /projects/:id/comments?first=20&sort_by=best&only_video=false[&after=cursor]` — exactly what the site requests. */
-    suspend fun comments(projectId: String, after: String? = null): CommentsChunk {
-        val q = buildMap { put("first", "20"); put("sort_by", "best"); put("only_video", "false"); if (after != null) put("after", after) }
+    /** [sort] is the site's `sort_by`: `best` or `created_at`. */
+    suspend fun comments(projectId: String, after: String? = null, sort: String = "best"): CommentsChunk {
+        val q = buildMap { put("first", "20"); put("sort_by", sort); put("only_video", "false"); if (after != null) put("after", after) }
         val res = get<CommentsResponse>("/projects/$projectId/comments", q).comments
         return CommentsChunk(res.data.map { it.comment }.filter { !it.deleted }, res.meta.endCursor.takeIf { res.meta.hasNextPage })
     }
@@ -322,10 +325,19 @@ class WebsimApi(private val auth: AuthManager) {
     suspend fun postFeed(text: String): ApiComment = postComment(FEED_PROJECT_ID, text, source = "comments")
 
     /** `POST /projects/:id/comments` `{content, source:"project", parent_comment_id?, reply_to_id?}` → 201 `{comment}` (verified live). */
-    suspend fun postComment(projectId: String, text: String, parentId: String? = null, replyToId: String? = null, source: String = "project"): ApiComment {
+    /** A poll to attach (`data` in the site's body); [expiresAt] is ISO-8601 or null for "never closes". */
+    class PollDraft(val question: String, val options: List<String>, val expiresAt: String?)
+
+    suspend fun postComment(projectId: String, text: String, parentId: String? = null, replyToId: String? = null, source: String = "project", credits: Int? = null, poll: PollDraft? = null): ApiComment {
         val body = buildJsonObject {
             put("content", text)
             put("source", source)
+            if (credits != null && credits >= 10) put("credits", credits)
+            if (poll != null) put("data", buildJsonObject {
+                put("type", "poll"); put("question", poll.question)
+                put("options", kotlinx.serialization.json.JsonArray(poll.options.map { o -> buildJsonObject { put("label", o) } }))
+                put("expires_at", poll.expiresAt?.let { kotlinx.serialization.json.JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull)
+            })
             if (parentId != null) put("parent_comment_id", parentId)
             if (replyToId != null) put("reply_to_id", replyToId)
         }.toString()
@@ -359,6 +371,22 @@ class WebsimApi(private val auth: AuthManager) {
     suspend fun reportComment(commentId: String, reason: String) {
         val r = auth.api(HttpMethod.Post, "/reports", body = buildJsonObject { put("type", "comment"); put("reason", reason); put("comment_id", commentId) }.toString())
         if (!r.ok) throw ApiException(r.status, "Couldn't report (${r.status})")
+    }
+
+    suspend fun poll(projectId: String, commentId: String): PollState = get<PollResponse>("/projects/$projectId/comments/$commentId/poll").poll
+
+    /** `PUT /projects/:id/comments/:cid/poll/vote` `{option}` (verified live; also changes an earlier vote). */
+    suspend fun votePoll(projectId: String, commentId: String, option: Int): PollState {
+        val r = auth.api(HttpMethod.Put, "/projects/$projectId/comments/$commentId/poll/vote", body = buildJsonObject { put("option", option) }.toString())
+        if (!r.ok) throw ApiException(r.status, "Couldn't vote (${r.status})")
+        return json.decodeFromString<PollResponse>(r.body).poll
+    }
+
+    /** `POST /projects/:id/revisions/:v/blobs` (multipart `file`) → `{url, id}`; what the site's comment uploader calls (verified live). */
+    suspend fun uploadBlob(projectId: String, version: Int, name: String, mime: String, bytes: ByteArray): String {
+        val r = auth.upload("/projects/$projectId/revisions/$version/blobs", name, mime, bytes)
+        if (!r.ok) throw ApiException(r.status, "Couldn't upload (${r.status})")
+        return ((kotlinx.serialization.json.Json.parseToJsonElement(r.body) as kotlinx.serialization.json.JsonObject)["url"] as kotlinx.serialization.json.JsonPrimitive).content
     }
 
     /** `POST /reports` `{type:"project", project_id, reason}` (site bundle, same reason keys as comments). */

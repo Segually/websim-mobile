@@ -356,10 +356,7 @@ private fun AnnotatedString.Builder.appendInline(children: JsonArray?, link: Col
 private fun PostMedia(url: String, services: AppServices) {
     val isVideo = url.substringBefore('?').lowercase().let { it.endsWith(".mp4") || it.endsWith(".webm") || it.endsWith(".mov") }
     if (isVideo) {
-        // Playback is out of scope for now: show the site's black video frame with its play control.
-        Box(Modifier.widthIn(max = 138.dp).fillMaxWidth().aspectRatio(9 / 16f).background(Color.Black), contentAlignment = Alignment.BottomStart) {
-            Box(Modifier.padding(12.dp)) { LucideIcon(Lucide.Play, 20.dp, Color.White) }
-        }
+        CommentVideo(url, services)
     } else {
         val image = rememberImage(services.images, url)
         if (image != null) Image(image, null, Modifier.widthIn(max = 400.dp).fillMaxWidth().aspectRatio(image.width.toFloat() / image.height).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Fit)

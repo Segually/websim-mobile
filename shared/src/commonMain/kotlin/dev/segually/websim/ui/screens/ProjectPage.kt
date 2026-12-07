@@ -51,12 +51,16 @@ import com.composables.icons.lucide.Ellipsis
 import com.composables.icons.lucide.Play
 import com.composables.icons.lucide.Heart
 import com.composables.icons.lucide.Lucide
+import com.composables.icons.lucide.Clock
 import com.composables.icons.lucide.Pencil
 import com.composables.icons.lucide.MessageSquare
 import com.composables.icons.lucide.Send
 import com.composables.icons.lucide.TrendingUp
 import com.composables.icons.lucide.X
 import dev.segually.websim.data.ApiComment
+import dev.segually.websim.data.ApiProject
+import dev.segually.websim.data.tip
+import dev.segually.websim.data.poll
 import dev.segually.websim.data.barCount
 import dev.segually.websim.data.ApiEmoji
 import dev.segually.websim.data.ApiReaction
@@ -97,6 +101,16 @@ internal class CommentThread(private val services: AppServices, private val proj
     var items by mutableStateOf<List<ApiComment>?>(null)
     val replies = mutableStateMapOf<String, List<ApiComment>>()
     var posting by mutableStateOf(false)
+    /** The project creator's user id, for the "Creator" badge. */
+    var creatorId: String? = null
+    /** `best` or `created_at`; see [defaultSort]. */
+    var sort by mutableStateOf("created_at")
+
+    suspend fun changeSort(next: String) {
+        if (next == sort) return
+        sort = next; items = null; cursor = null; hasMore = false; replies.clear(); loading = false
+        more()
+    }
 
     private var cursor: String? = null
     var hasMore by mutableStateOf(false)
@@ -107,7 +121,7 @@ internal class CommentThread(private val services: AppServices, private val proj
     suspend fun more() {
         if (loading || (items != null && !hasMore)) return
         loading = true
-        val r = runCatching { services.api.comments(projectId, cursor) }.getOrNull()
+        val r = runCatching { services.api.comments(projectId, cursor, sort) }.getOrNull()
         if (r != null) { items = items.orEmpty() + r.items.filter { n -> items.orEmpty().none { it.id == n.id } }; cursor = r.next; hasMore = r.next != null }
         else if (items == null) items = emptyList()
         loading = false
@@ -117,10 +131,16 @@ internal class CommentThread(private val services: AppServices, private val proj
         runCatching { services.api.replies(projectId, id) }.onSuccess { replies[id] = it }.onFailure { services.showToast("Couldn't load replies") }
     }
 
-    suspend fun post(text: String, parentId: String? = null): Boolean {
+    var version: Int = 1
+    var tipTarget: String = "the project creator"
+    /** What the composer needs for uploads and tips; replies tip the comment's author. */
+    fun extras(services: AppServices, replyTo: ApiComment? = null, poll: Boolean = replyTo == null): ComposerExtras? =
+        if (source != "project") null else ComposerExtras(projectId, version, replyTo?.author?.username?.let { "@$it" } ?: tipTarget, poll, services)
+
+    suspend fun post(text: String, parentId: String? = null, credits: Int = 0, poll: dev.segually.websim.data.WebsimApi.PollDraft? = null): Boolean {
         if (services.userId == null) { services.showToast("Log in to comment"); return false }
         posting = true
-        val ok = runCatching { services.api.postComment(projectId, text.trim(), parentId, parentId, source) }.onSuccess { c ->
+        val ok = runCatching { services.api.postComment(projectId, text.trim(), parentId, parentId, source, credits.takeIf { it >= 10 }, poll) }.onSuccess { c ->
             if (parentId == null) items = listOf(c) + items.orEmpty()
             else { replies[parentId] = replies[parentId].orEmpty() + c; items = items?.map { if (it.id == parentId) it.copy(replyCount = it.replyCount + 1) else it } }
         }.onFailure { services.showToast("Couldn't post comment") }.isSuccess
@@ -149,6 +169,14 @@ internal class CommentThread(private val services: AppServices, private val proj
     }
 }
 
+/** The site's `Mre`: newest unless the project has more than 50 comments and was not updated in the last hour. */
+internal fun defaultSort(p: ApiProject): String {
+    val updated = parseInstant(p.updatedAt)?.toEpochMilliseconds()
+    val recent = updated != null && (kotlin.time.Clock.System.now().toEpochMilliseconds() - updated) / 3_600_000.0 <= 1
+    val special = p.id == "pda104ifvdqu4tawqss9" || p.id == "9gd_z7ciobsfen4_qic3"
+    return if (recent || special) "created_at" else if (p.stats.comments > 50) "best" else "created_at"
+}
+
 /** Dark-mode values measured on the site (computed styles, colorScheme dark). */
 private fun tone(dark: Boolean): Color = if (dark) Color(0xFFF1F7FE).copy(alpha = 0.71f) else Color(0xFF000714).copy(alpha = 0.624f)
 private fun replyLink(dark: Boolean): Color = if (dark) Color(0xFF9EB1FF) else Color(0xFF002BB7).copy(alpha = 0.773f)
@@ -164,7 +192,7 @@ fun ProjectPage(entry: ProjectEntry, services: AppServices, landscape: Boolean, 
     val like = remember(p.id) { LikeState(services, entry, !landscape, p.stats.likes) }
     LaunchedEffect(p.id) { like.load() }
     val thread = remember(p.id) { CommentThread(services, p.id) }
-    LaunchedEffect(p.id) { thread.load() }
+    LaunchedEffect(p.id) { thread.creatorId = p.createdBy?.id; thread.version = entry.revision?.version ?: p.currentVersion ?: 1; thread.tipTarget = p.createdBy?.username?.let { "@$it" } ?: "the project creator"; thread.sort = defaultSort(p); thread.load() }
     val comments = thread.items
     if (landscape) DesktopProject(entry, services, like, thread, comments, topInset, onClose) { scope.launch { like.toggle() } }
     else MobileProject(entry, services, like, thread, comments, topInset, bottomInset, onClose) { scope.launch { like.toggle() } }
@@ -294,11 +322,14 @@ internal fun CommentsList(thread: CommentThread, comments: List<ApiComment>?, se
     LazyColumn(modifier.fillMaxWidth()) {
         item {
             Column(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 8.dp)) {
-                Box(Modifier.padding(horizontal = 8.dp)) { CommentComposer("Add a comment...", line, thread.posting, { thread.post(it, null) }) }
-                Row(Modifier.fillMaxWidth().height(28.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.padding(end = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        LucideIcon(Lucide.TrendingUp, 14.dp, if (c.dark) Color(0xFF9CA3AF) else Color(0xFF4B5563))
-                        BasicText("Best", style = wsText(13f, 19.5f, 500, if (c.dark) Color(0xFF9CA3AF) else Color(0xFF4B5563)))
+                Box(Modifier.padding(horizontal = 8.dp)) { CommentComposer("Add a comment...", line, thread.posting, { thread.post(it, null) }, extras = thread.extras(services), submitFull = { t, credits, poll -> thread.post(t, null, credits, poll) }) }
+                val sortScope = rememberCoroutineScope()
+                val best = thread.sort == "best"
+                val sortInk = if (c.dark) Color(0xFFD1D5DB) else Color(0xFF4B5563)
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(28.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.height(28.dp).clip(RoundedCornerShape(8.dp)).tapNoRipple { sortScope.launch { thread.changeSort(if (best) "created_at" else "best") } }.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        LucideIcon(if (best) Lucide.TrendingUp else Lucide.Clock, 14.dp, sortInk)
+                        BasicText(if (best) "Best" else "Recent", style = wsText(13f, 19.5f, 500, sortInk))
                     }
                 }
             }
@@ -311,59 +342,29 @@ internal fun CommentsList(thread: CommentThread, comments: List<ApiComment>?, se
     }
 }
 
-/** The site's comment box: one line until focused, then a taller box with Cancel / submit (measured live). */
-@Composable
-internal fun CommentComposer(
-    placeholder: String, line: Color, busy: Boolean, submit: suspend (String) -> Boolean,
-    label: String = "Comment", bare: Boolean = false, textSize: Float = 16f, onDone: () -> Unit = {},
-) {
-    val c = WsTheme.colors
-    val scope = rememberCoroutineScope()
-    var text by remember { mutableStateOf("") }
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(6.dp)
-    val frame = if (bare) Modifier else Modifier.clip(shape)
-        .background(if (c.dark) Color.Black.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.85f))
-        .border(if (focused) 2.dp else 1.dp, if (focused) Color(0xFF3E63DD) else if (c.dark) Color(0xFFD9EDFF).copy(alpha = 0.25f) else line, shape)
-    Column(Modifier.fillMaxWidth().then(frame)) {
-        Box(Modifier.fillMaxWidth().heightIn(min = if (focused || bare) 40.dp else 32.dp).padding(horizontal = if (bare) 0.dp else 11.dp, vertical = if (focused) 8.dp else 4.dp), contentAlignment = Alignment.CenterStart) {
-            androidx.compose.foundation.text.BasicTextField(
-                text, { text = it }, textStyle = wsText(textSize, textSize * 1.5f, 400, if (c.dark) Color(0xFFEDEEF0) else Color(0xFF1C2024)),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(if (c.dark) Color(0xFFEDEEF0) else Color(0xFF1C2024)),
-                modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
-            )
-            if (text.isEmpty()) BasicText(placeholder, style = wsText(textSize, textSize * 1.5f, 400, if (c.dark) Color(0xFF808089) else c.placeholder))
-        }
-        if (focused || text.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.height(24.dp).clip(RoundedCornerShape(4.5.dp)).tapNoRipple { text = ""; onDone() }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                BasicText("Cancel", style = wsText(12f, 16f, 400, tone(c.dark)))
-            }
-            Spacer(Modifier.width(11.dp))
-            Box(
-                Modifier.height(24.dp).clip(RoundedCornerShape(4.5.dp)).background(if (text.isBlank() || busy) Color(0xFF3E63DD).copy(alpha = 0.5f) else Color(0xFF3E63DD))
-                    .tapNoRipple { if (text.isNotBlank() && !busy) scope.launch { if (submit(text)) { text = ""; onDone() } } }.padding(horizontal = 14.dp),
-                contentAlignment = Alignment.Center,
-            ) { BasicText(label, style = wsText(12f, 16f, 500, Color.White)) }
-        }
-    }
-}
-
 @Composable
 internal fun CommentRow(comment: ApiComment, thread: CommentThread, services: AppServices, sidePad: Dp, nested: Boolean = false) {
     val scope = rememberCoroutineScope()
     var replying by remember { mutableStateOf(false) }
     val c = WsTheme.colors
     if (comment.id in services.deletedComments) return
-    Row(Modifier.fillMaxWidth().padding(horizontal = sidePad, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val tip = comment.tip
+    val pollCard = comment.poll?.takeIf { it.v2 }
+    Row(Modifier.fillMaxWidth().padding(horizontal = sidePad, vertical = if (tip != null) 0.dp else 4.dp).tipped(tip != null), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         UserAvatarImage(services.images, comment.author?.avatarUrl, 32.dp, Modifier.tapNoRipple { services.openProfileOf(comment.author?.username) })
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(Modifier.fillMaxWidth().height(24.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 BasicText("@${comment.author?.username ?: "unknown"}", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.tapNoRipple { services.openProfileOf(comment.author?.username) }, style = wsText(13f, 19.5f, 600, if (c.dark) Color(0xFFD4D4D4) else Color(0xFF404040)))
+                AuthorBadge(comment, thread.creatorId)
+                if (comment.pinned) PinnedMark(comment)
+                SourceBadges(comment)
+                tip?.let { TipChip(it.creditsSpent) }
                 parseInstant(comment.createdAt)?.let { BasicText(timeAgo(it), maxLines = 1, style = wsText(11f, 16.5f, 400, Color(0xFF9CA3AF))) }
                 Spacer(Modifier.weight(1f))
                 CommentMenu(comment, services)
             }
-            PostBody(comment, services)
+            if (!(pollCard != null && comment.rawContent?.trim() == pollCard.question.trim())) PostBody(comment, services)
+            if (pollCard != null) PollCardView(pollCard, comment, services)
             Reactions(comment, services) { e -> scope.launch { thread.toggle(comment, e) } }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.height(24.dp).tapNoRipple { replying = !replying }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { BasicText("Reply", style = wsText(12f, 16f, 500, tone(WsTheme.colors.dark))) }
@@ -372,7 +373,7 @@ internal fun CommentRow(comment: ApiComment, thread: CommentThread, services: Ap
                     BasicText(if (comment.replyCount == 1) "Show 1 reply" else "Show all ${comment.replyCount} replies", style = wsText(12f, 16f, 400, replyLink(WsTheme.colors.dark)))
                 }
             }
-            if (replying) CommentComposer("Add a reply...", if (WsTheme.colors.dark) Color(0xFF404040) else Color(0xFFE5E7EB), thread.posting, { thread.post(it, comment.id) }, label = "Reply") { replying = false }
+            if (replying) CommentComposer("Add a reply...", if (WsTheme.colors.dark) Color(0xFF404040) else Color(0xFFE5E7EB), thread.posting, { thread.post(it, comment.id) }, label = "Reply", extras = thread.extras(services, comment, poll = false), submitFull = { t, credits, _ -> thread.post(t, comment.id, credits) }) { replying = false }
             if (!nested) thread.replies[comment.id]?.forEach { r -> CommentRow(r, thread, services, 0.dp, nested = true) }
         }
     }

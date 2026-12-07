@@ -1,5 +1,8 @@
 package dev.segually.websim.platform
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+
 /** Everything the shared code needs from the host platform. Implemented per target. */
 interface PlatformServices {
     val sessionStore: SessionStore
@@ -12,7 +15,35 @@ interface PlatformServices {
     val background: BackgroundNotifications? get() = null
     /** True where the login pages can't hand their result back (Linux desktop), so a browser session can be pasted instead. */
     val canImportSession: Boolean get() = false
+    /** Opens the system file chooser for an image or video; [onPicked] gets null if cancelled. Hosts without one never call back. */
+    fun pickMedia(onPicked: (PickedFile?) -> Unit) { onPicked(null) }
+    /** Draws video frames for comment videos; null where the host has no player. */
+    val videoSurface: VideoSurface? get() = null
+    /** Saves a remote file for the user (Android download manager, desktop save dialog). */
+    fun download(url: String, fileName: String) {}
 }
+
+/** Shared playback state that the Compose controls and a platform [VideoSurface] both read and write. */
+class VideoState {
+    var playing by androidx.compose.runtime.mutableStateOf(false)
+    var muted by androidx.compose.runtime.mutableStateOf(false)
+    var volume by androidx.compose.runtime.mutableStateOf(1f)
+    var position by androidx.compose.runtime.mutableStateOf(0f)
+    var duration by androidx.compose.runtime.mutableStateOf(0f)
+    /** width / height once known. */
+    var aspect by androidx.compose.runtime.mutableStateOf<Float?>(null)
+    var failed by androidx.compose.runtime.mutableStateOf(false)
+    /** Set by the controls; the surface applies it and clears it. */
+    var seekTo by androidx.compose.runtime.mutableStateOf<Float?>(null)
+}
+
+/** Platform video output. Plays [url] looped, following [state] (playing, muted, volume, seekTo) and reporting position/duration/aspect back. */
+interface VideoSurface {
+    @androidx.compose.runtime.Composable
+    fun Render(url: String, state: VideoState, modifier: androidx.compose.ui.Modifier)
+}
+
+class PickedFile(val name: String, val mime: String, val bytes: ByteArray)
 
 /** The "keep running in the background" switch (Android foreground service, desktop tray). */
 interface BackgroundNotifications {

@@ -21,6 +21,15 @@ class AndroidPlatform(context: Context, override val browser: ExternalBrowser, o
     override fun randomBytes(size: Int): ByteArray = ByteArray(size).also(random::nextBytes)
     override fun sha256(input: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(input)
 
+    override fun pickMedia(onPicked: (PickedFile?) -> Unit) = AndroidFilePicker.pick(app, onPicked)
+    override val videoSurface: VideoSurface = AndroidVideoSurface
+    override fun download(url: String, fileName: String) {
+        runCatching {
+            val dm = app.getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+            dm.enqueue(android.app.DownloadManager.Request(android.net.Uri.parse(url)).setTitle(fileName).setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, fileName))
+        }
+    }
+
     private var player: android.media.MediaPlayer? = null
     override fun playSound(url: String) {
         runCatching {
