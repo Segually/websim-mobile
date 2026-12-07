@@ -145,10 +145,16 @@ class SiteHover(val source: androidx.compose.foundation.interaction.MutableInter
     @Composable fun color(rest: Color, hover: Color): Color = androidx.compose.animation.animateColorAsState(if (hovered) hover else rest, tween(ms, easing = SiteEase)).value
 }
 
+/** True while a list is scrolling: hover changes are held until it settles, as a browser does, so cards sliding under a still cursor don't flash their hover styles. */
+val LocalHoverFrozen = androidx.compose.runtime.compositionLocalOf { false }
+
 @Composable fun rememberSiteHover(ms: Int = 150): SiteHover {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
-    return SiteHover(source, hovered, ms)
+    val frozen = LocalHoverFrozen.current
+    var held by remember { mutableStateOf(false) }
+    androidx.compose.runtime.SideEffect { if (!frozen) held = hovered }
+    return SiteHover(source, if (frozen) held else hovered, ms)
 }
 
 fun Modifier.siteHover(h: SiteHover): Modifier = hoverable(h.source)

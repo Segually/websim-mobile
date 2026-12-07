@@ -43,7 +43,7 @@ class HomeFeedState(private val services: AppServices, private val scope: Corout
         }
     }
 
-    private fun build(tab: FeedTab, q: String) = PagedFeed(scope, if (q.isBlank()) "${services.me}:home:${tab.name}:$mobile:$range" else null) { cursor ->
+    private fun build(tab: FeedTab, q: String) = PagedFeed(scope, if (q.isBlank()) "${services.me}:home:${tab.name}:$mobile:$range" else "${services.me}:search:${q.lowercase()}:$mobile") { cursor ->
         val offset = cursor?.toInt() ?: 0
         if (q.isBlank()) services.api.feed(tab, mobile, offset, range) else services.api.search(q, offset)
     }

@@ -148,6 +148,7 @@ fun SignedInDesktop(
 
     Box(Modifier.fillMaxSize().background(c.page)) {
         Row(Modifier.fillMaxSize()) {
+            androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.components.LocalHoverFrozen provides listState.isScrollInProgress) {
             LazyColumn(Modifier.weight(1f).fillMaxHeight().padding(start = startInset, top = topInset), state = listState) {
                 item { Column(Modifier.fillMaxWidth()) {
                     Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.TopCenter) {
@@ -204,6 +205,7 @@ fun SignedInDesktop(
                     }
                 }
                 if (tab == 0) item { FeedFooter(home.feed, home.searching, onRetry = home::retry) }
+            }
             }
             androidx.compose.animation.AnimatedVisibility(
                 visible = panel != null,

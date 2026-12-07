@@ -588,6 +588,20 @@ class WebsimApi(private val auth: AuthManager) {
         return zip.toByteArray() to skipped.size
     }
 
+    /** `POST /projects/:id/revisions {parent_version}` → the new draft's version (what the site does before an upload when the revision isn't a draft). */
+    suspend fun createDraftRevision(projectId: String, parentVersion: Int): Int {
+        val r = auth.api(HttpMethod.Post, "/projects/$projectId/revisions", body = buildJsonObject { put("parent_version", parentVersion) }.toString())
+        if (!r.ok) throw ApiException(r.status, "Couldn't start a new revision (${r.status})")
+        val rev = (kotlinx.serialization.json.Json.parseToJsonElement(r.body) as kotlinx.serialization.json.JsonObject)["project_revision"] as kotlinx.serialization.json.JsonObject
+        return (rev["version"] as kotlinx.serialization.json.JsonPrimitive).content.toInt()
+    }
+
+    /** `POST /projects/:id/revisions/:v/assets` (multipart, see [dev.segually.websim.auth.AuthManager.uploadAssets]). */
+    suspend fun uploadAssets(projectId: String, version: Int, files: List<Triple<String, String, ByteArray>>) {
+        val r = auth.uploadAssets("/projects/$projectId/revisions/$version/assets", files)
+        if (!r.ok) throw ApiException(r.status, "Couldn't upload files (${r.status})")
+    }
+
     /** `DELETE /projects/:id/revisions/:version` (the ⋮ menu's Delete; the site shows it when `can_delete`). */
     suspend fun deleteRevision(projectId: String, version: Int) {
         val r = auth.api(HttpMethod.Delete, "/projects/$projectId/revisions/$version")

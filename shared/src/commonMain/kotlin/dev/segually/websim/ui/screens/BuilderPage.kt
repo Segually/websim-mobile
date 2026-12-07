@@ -57,6 +57,7 @@ import com.composables.icons.lucide.Info
 import com.composables.icons.lucide.LayoutGrid
 import com.composables.icons.lucide.ChevronUp
 import com.composables.icons.lucide.Search
+import com.composables.icons.lucide.Upload
 import com.composables.icons.lucide.Folder
 import com.composables.icons.lucide.List
 import com.composables.icons.lucide.Lucide
@@ -137,7 +138,8 @@ internal fun BuilderPanel(chat: BuilderChat, services: AppServices, tab: String,
             Row(Modifier.clip(RoundedCornerShape(10.dp)).background(if (c.dark) Color(0x12FFFFFF) else Color(0x99E5E7EB)).border(1.dp, line, RoundedCornerShape(10.dp)).padding(2.dp)) {
                 @Composable fun Seg(label: String, id: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
                     val on = tab == id || (id == "build" && tab != "history")
-                    Row(Modifier.clip(RoundedCornerShape(8.dp)).background(if (on) Color(0x263B82F6) else Color.Transparent).tapNoRipple { setTab(id) }.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val segBg by androidx.compose.animation.animateColorAsState(if (on) Color(0x263B82F6) else Color(0x003B82F6), tween(150, easing = dev.segually.websim.ui.components.SiteEase))
+                    Row(Modifier.clip(RoundedCornerShape(8.dp)).background(segBg).tapNoRipple { setTab(id) }.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         LucideIcon(icon, 14.dp, if (on) (if (c.dark) Color(0xFF93C5FD) else Color(0xFF1D4ED8)) else grey)
                         BasicText(label, style = wsText(14f, 20f, 500, if (on) (if (c.dark) Color(0xFF93C5FD) else Color(0xFF1D4ED8)) else grey))
                     }
@@ -150,13 +152,18 @@ internal fun BuilderPanel(chat: BuilderChat, services: AppServices, tab: String,
             var sheet by remember(chat) { mutableStateOf(false) }
             val everPosted = entry?.project?.let { it.posted || it.lastPostedVersion != null } == true
             val isPosted = posted
-            BasicText(if (chat.version > 1 || chat.messages.any { it is ChatMsg.Tool } || everPosted) "live" else "draft", style = wsText(12f, 16f, 400, grey))
+            val liveV = entry?.project?.currentVersion
+            // only the live version is labelled live; any other revision being viewed carries no label
+            val tag = if (liveV != null && chat.version != liveV) "" else if (chat.version > 1 || chat.messages.any { it is ChatMsg.Tool } || everPosted) "live" else "draft"
+            if (tag.isNotEmpty()) BasicText(tag, style = wsText(12f, 16f, 400, grey))
             Box(Modifier.weight(1f))
             val canPost = !isPosted && chat.version > 1
             BasicText(if (isPosted) "Posted" else if (everPosted) "Post update" else "Post", modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (canPost) Color(0xFF3B82F6) else Color(0xFF93C5FD)).tapNoRipple { if (canPost) sheet = true }.padding(horizontal = 14.dp, vertical = 8.dp), style = wsText(14f, 20f, 500, Color.White))
             if (sheet) PostSheet(chat, services, onDone = { posted = true; sheet = false }, onDismiss = { sheet = false })
         }
-        if (tab == "history") { Box(Modifier.weight(1f).fillMaxWidth()) { HistoryPane(chat, services, setTab) }; ChatComposer(chat, services) } else ChatPane(chat, services)
+        androidx.compose.animation.Crossfade(tab == "history", Modifier.weight(1f).fillMaxWidth(), animationSpec = tween(150, easing = dev.segually.websim.ui.components.SiteEase)) { history ->
+            if (history) Column(Modifier.fillMaxSize()) { Box(Modifier.weight(1f).fillMaxWidth()) { HistoryPane(chat, services, setTab) }; ChatComposer(chat, services) } else Column(Modifier.fillMaxSize()) { ChatPane(chat, services) }
+        }
     }
 }
 
@@ -335,10 +342,20 @@ internal fun HistoryPane(chat: BuilderChat, services: AppServices, onTab: (Strin
         else items(list.size, key = { list[it].version }) { i ->
             val r = list[i]
             val isLive = r.version == (live ?: list.firstOrNull { !it.draft }?.version)
-            if (r.draft) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0x33431407) else Color(0x80FFF7ED)).border(1.dp, if (c.dark) Color(0x66FB923C) else Color(0xCCFDBA74), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            val selected = r.version == chat.version
+            val pick = {
+                if (!selected) {
+                    chat.adopt(r.version)
+                    // site: a click on an entry navigates the project page to that revision
+                    services.openProject?.takeIf { it.project?.id == chat.info.projectId }?.let { open ->
+                        services.openProject = open.copy(revision = dev.segually.websim.data.ApiRevision(r.version, r.screenshot ?: open.revision?.currentScreenshotUrl))
+                    }
+                }
+            }
+            if (r.draft) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).tapNoRipple { pick() }.background(if (c.dark) Color(0x33431407) else Color(0x80FFF7ED)).border(1.dp, if (selected) Color(0xFF3B82F6) else if (c.dark) Color(0x66FB923C) else Color(0xCCFDBA74), RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 BasicText("v${r.version}", style = wsText(12f, 16f, 600, grey)); BasicText("  Draft", modifier = Modifier.weight(1f), style = wsText(12f, 16f, 400, grey))
                 BasicText("draft", modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0x1AF97316)).padding(horizontal = 6.dp, vertical = 2.dp), style = wsText(10f, 12f, 600, if (c.dark) Color(0xFFFDBA74) else Color(0xFFEA580C)))
-            } else Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (isLive) (if (c.dark) Color(0x1A3B82F6) else Color(0x0F3B82F6)) else (if (c.dark) Color(0xFF1F1F1F) else Color.White)).border(1.dp, if (isLive) Color(0xFF3B82F6) else line, RoundedCornerShape(8.dp)).padding(6.dp)) {
+            } else Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).tapNoRipple { pick() }.background(if (selected) (if (c.dark) Color(0x1A3B82F6) else Color(0x0F3B82F6)) else (if (c.dark) Color(0xFF1F1F1F) else Color.White)).border(1.dp, if (selected) Color(0xFF3B82F6) else line, RoundedCornerShape(8.dp)).padding(6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -519,6 +536,10 @@ internal fun AssetsPane(chat: BuilderChat, services: AppServices) {
     }
     // site: the panel renders its lazy-load fallback, a bare `Loading...` with p-4, until it has content
     if (entries == null) { BasicText("Loading...", modifier = Modifier.padding(16.dp), style = wsText(16f, 24f, 400, c.text)); return }
+    var uploading by remember { mutableStateOf(false) }
+    val uploadScope = services.appScope
+    // site: the Upload / Create tiles show only when the viewer can edit the project
+    val canEdit by produceState(false, chat.info.projectId) { value = services.api.permissions(chat.info.projectId)?.get("can_edit") == true }
     var query by remember { mutableStateOf("") }
     var folder by remember { mutableStateOf<String?>(null) }
     var gridView by remember { mutableStateOf(true) }
@@ -591,6 +612,41 @@ internal fun AssetsPane(chat: BuilderChat, services: AppServices) {
             androidx.compose.foundation.lazy.grid.GridCells.Adaptive(if (gridView) 100.dp else 4000.dp), Modifier.fillMaxSize(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(if (gridView) 8.dp else 4.dp),
         ) {
+            if (canEdit) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(if (gridView) 1 else maxLineSpan) }) {
+                // site: `button[aria-label="Upload file"]`, 100×100 tile in grid view, full-width row in list view; Tailwind blue-50/300/600 (dark: blue-900/20, 700, 400)
+                val bg = if (c.dark) Color(0x331E3A8A) else Color(0xFFEFF6FF)
+                val edge = if (c.dark) Color(0xFF1D4ED8) else Color(0xFF93C5FD)
+                val ink = if (c.dark) Color(0xFF60A5FA) else Color(0xFF2563EB)
+                val pick = {
+                    if (!uploading) services.api.platform.pickFile { f ->
+                        if (f != null) {
+                            uploading = true
+                            val path = if (folder == null) f.name else "$folder/${f.name}"
+                            uploadScope.launch {
+                                runCatching {
+                                    val rows = services.api.revisions(chat.info.projectId)
+                                    var v = chat.version
+                                    if (rows.firstOrNull { it.version == v }?.draft != true) { v = services.api.createDraftRevision(chat.info.projectId, v); chat.adopt(v) }
+                                    services.api.uploadAssets(chat.info.projectId, v, listOf(Triple(path, f.mime, f.bytes)))
+                                    services.api.revisionFileKeys(chat.info.projectId, v)
+                                }.onSuccess { entries = it.sortedBy { e -> e.first }; services.showToast("Uploaded ${f.name}") }
+                                    .onFailure { services.showToast(it.message ?: "Couldn't upload files") }
+                                uploading = false
+                            }
+                        }
+                    }
+                    Unit
+                }
+                if (gridView) Box(Modifier.size(100.dp).clip(RoundedCornerShape(12.dp)).background(bg).border(1.dp, edge, RoundedCornerShape(12.dp)).tapNoRipple { pick() }, contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LucideIcon(Lucide.Upload, 24.dp, ink)
+                        BasicText(if (uploading) "Uploading…" else "Upload", style = wsText(14f, 20f, 500, ink))
+                    }
+                } else Row(Modifier.padding(vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(bg).border(1.dp, edge, RoundedCornerShape(8.dp)).tapNoRipple { pick() }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LucideIcon(Lucide.Upload, 20.dp, ink)
+                    BasicText(if (uploading) "Uploading…" else "Upload file", style = wsText(14f, 20f, 500, ink))
+                }
+            }
             items(dirs.size) { i ->
                 val d = dirs[i]
                 val count = inFolder.count { it.startsWith("$d/") }

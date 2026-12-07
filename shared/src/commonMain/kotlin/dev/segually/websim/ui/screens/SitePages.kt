@@ -481,8 +481,11 @@ private fun CreditsPanel(services: AppServices, landscape: Boolean, topInset: Dp
             if (dot) Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Color(0xFFEF4444)))
         }
     }
-    Box(Modifier.fillMaxSize().background(if (landscape) Color.Transparent else Color.Black.copy(alpha = 0.4f)).tapNoRipple(onClose).padding(top = topInset, bottom = bottomInset), contentAlignment = if (landscape) Alignment.BottomEnd else Alignment.Center) {
-        Column(Modifier.then(if (landscape) Modifier.padding(end = 68.dp, bottom = 10.dp) else Modifier.padding(16.dp)).width(350.dp).clip(shape).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, border, shape).tapNoRipple { }.padding(16.dp)) {
+    var dimOn by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { dimOn = true }
+    val dim by androidx.compose.animation.core.animateFloatAsState(if (dimOn) 0.4f else 0f, androidx.compose.animation.core.tween(150, easing = dev.segually.websim.ui.components.SiteEase))
+    Box(Modifier.fillMaxSize().background(if (landscape) Color.Transparent else Color.Black.copy(alpha = dim)).tapNoRipple(onClose).padding(top = topInset, bottom = bottomInset), contentAlignment = if (landscape) Alignment.BottomEnd else Alignment.Center) {
+        Column(Modifier.popIn().then(if (landscape) Modifier.padding(end = 68.dp, bottom = 10.dp) else Modifier.padding(16.dp)).width(350.dp).clip(shape).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, border, shape).tapNoRipple { }.padding(16.dp)) {
             if (about) { AboutCredits(c, grey, border) { about = false }; return@Column }
             Box(Modifier.fillMaxWidth()) {
                 BasicText("Credits", modifier = Modifier.fillMaxWidth(), style = wsText(16f, 24f, 400, c.text).copy(textAlign = TextAlign.Center))
@@ -521,7 +524,16 @@ private fun CreditsPanel(services: AppServices, landscape: Boolean, topInset: Dp
                 })
                 else RewardRow("Daily Credits", daily.nextClaimAt?.let { at -> dev.segually.websim.data.parseInstant(at)?.let { "Next claim in " + untilLabel(it) } } ?: "Come back tomorrow", bold = false)
             }
-            RewardRow("Tipped Credits", "Given by other users", amount = tip?.rewardAmount ?: 0, bold = (tip?.rewardAmount ?: 0) > 0)
+            RewardRow("Tipped Credits", "Given by other users", amount = tip?.rewardAmount ?: 0, bold = (tip?.rewardAmount ?: 0) > 0, dot = (tip?.rewardAmount ?: 0) > 0, onTap = if ((tip?.rewardAmount ?: 0) > 0) ({
+                // `POST /user/rewards/claim {type: "tip"}` moves the tipped credits into the balance (verified live: 250 → balance).
+                scope.launch {
+                    runCatching { services.api.claimReward("tip") }.onSuccess { r ->
+                        rewards = rewards.map { old -> r.firstOrNull { it.type == old.type } ?: old }
+                        services.refreshRewards()
+                        runCatching { services.api.balances() }.onSuccess { balance = it.credit + it.subscriptionCredit }
+                    }.onFailure { services.showToast("Couldn't claim credits") }
+                }
+            }) else null)
             // The site's "Learn more" is a link to /@websim/earn-with-videos (project i9y1z07ovqy78mzekmc8, read from its requests).
             RewardRow("Video Rewards Program", "Earn ♦ by sharing videos", action = "Learn more", onTap = {
                 scope.launch {

@@ -254,6 +254,33 @@ class AuthManager(
         return once(session?.accessToken)
     }
 
+    /** Multipart POST of the site's asset uploader: a `contents` JSON part (`[{size, path}]`) then one part per file named by its index (verified in the bundle's `AW`). */
+    suspend fun uploadAssets(path: String, files: List<Triple<String, String, ByteArray>>): ApiResponse {
+        val contents = "[" + files.joinToString(",") { (p, _, b) -> "{\"size\":${b.size},\"path\":${kotlinx.serialization.json.JsonPrimitive(p)}}" } + "]"
+        suspend fun once(token: String?): ApiResponse {
+            val r = http.submitFormWithBinaryData(
+                url = "$apiOrigin/api/v1$path",
+                formData = io.ktor.client.request.forms.formData {
+                    append("contents", contents)
+                    files.forEachIndexed { i, (p, mime, bytes) ->
+                        append("$i", bytes, Headers.build {
+                            append(HttpHeaders.ContentType, mime)
+                            append(HttpHeaders.ContentDisposition, "filename=\"${p.replace('"', '_')}\"")
+                        })
+                    }
+                },
+            ) {
+                header(HttpHeaders.Accept, "application/json")
+                if (token != null) header(HttpHeaders.Authorization, "Bearer $token")
+            }
+            return ApiResponse(r.status.value, r.bodyAsText())
+        }
+        val first = once(accessToken())
+        if (first.status != 401 || session == null) return first
+        refresh(force = true)
+        return once(session?.accessToken)
+    }
+
     /**
      * Links another login provider to the signed-in account (Supabase `GET /auth/v1/user/identities/authorize`, what the
      * site's `linkIdentity` calls; the answer carries the provider URL, verified live). The PKCE code that comes back

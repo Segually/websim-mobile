@@ -80,7 +80,7 @@ class ImageLoader(private val auth: AuthManager, private val maxEntries: Int = 1
     suspend fun load(url: String): ImageBitmap? {
         lock.withLock { decoded[url]?.let { decoded.remove(url); decoded[url] = it; return it } }
         val data = bytes(url, true) ?: return null
-        val bmp = runCatching { data.decodeToImageBitmap() }.getOrNull() ?: return null
+        val bmp = runCatching { data.decodeToImageBitmap().cappedTo(MAX_DECODED_SIDE) }.getOrNull() ?: return null
         lock.withLock { decoded[url] = bmp; while (decoded.size > maxEntries) decoded.remove(decoded.keys.first()) }
         return bmp
     }
@@ -95,7 +95,7 @@ class ImageLoader(private val auth: AuthManager, private val maxEntries: Int = 1
         }
     }
 
-    private companion object { const val MAX_ENCODED = 48L * 1024 * 1024 }
+    private companion object { const val MAX_ENCODED = 48L * 1024 * 1024; const val MAX_DECODED_SIDE = 1600 }
 }
 
 /** Bitmaps already shown, read synchronously on the UI thread: a list item that scrolls back in has its image on its first frame instead of blinking blank. */
@@ -112,4 +112,20 @@ fun rememberImage(loader: ImageLoader, url: String?): ImageBitmap? {
         value = bmp
     }
     return v
+}
+
+
+/** Camera-sized originals (comment and post attachments load at full size) are shrunk to [max] on the long side before they are cached, so a few big photos can't fill memory or stall scrolling. */
+private fun ImageBitmap.cappedTo(max: Int): ImageBitmap {
+    val longest = maxOf(width, height)
+    if (longest <= max) return this
+    val scale = max.toFloat() / longest
+    val w = (width * scale).toInt().coerceAtLeast(1); val h = (height * scale).toInt().coerceAtLeast(1)
+    val out = ImageBitmap(w, h)
+    androidx.compose.ui.graphics.Canvas(out).drawImageRect(
+        this, androidx.compose.ui.unit.IntOffset.Zero, androidx.compose.ui.unit.IntSize(width, height),
+        androidx.compose.ui.unit.IntOffset.Zero, androidx.compose.ui.unit.IntSize(w, h),
+        androidx.compose.ui.graphics.Paint().apply { filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium },
+    )
+    return out
 }

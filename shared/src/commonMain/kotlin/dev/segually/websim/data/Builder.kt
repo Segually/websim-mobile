@@ -119,7 +119,7 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
     fun send(text: String, files: List<dev.segually.websim.platform.PickedFile> = emptyList(), onFailed: (String) -> Unit = {}) {
         val sid = sessionId ?: return
         if ((text.isBlank() && files.isEmpty()) || busy) return
-        busy = true
+        busy = true; error = null
         scope.launch {
             // Same order as the site: stage every file first, then send the prompt with their descriptors.
             val staged = try { files.map { api.inboxAttachment(info.projectId, it.name, it.mime, it.bytes) } } catch (t: Throwable) {
