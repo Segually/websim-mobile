@@ -359,7 +359,12 @@ private fun PostMedia(url: String, services: AppServices) {
         CommentVideo(url, services)
     } else {
         val image = rememberImage(services.images, url)
-        if (image != null) Image(image, null, Modifier.widthIn(max = 400.dp).fillMaxWidth().aspectRatio(image.width.toFloat() / image.height).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Fit)
+        // The slot keeps its size whether or not the bitmap is on hand (it may have been dropped to free memory), so scrolling never
+        // changes the list's height under the reader.
+        val aspect = image?.let { it.width.toFloat() / it.height } ?: dev.segually.websim.data.knownAspect(url)
+        if (aspect != null) Box(Modifier.widthIn(max = 400.dp).fillMaxWidth().aspectRatio(aspect).clip(RoundedCornerShape(8.dp))) {
+            if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        }
     }
 }
 

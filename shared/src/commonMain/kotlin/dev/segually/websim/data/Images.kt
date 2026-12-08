@@ -30,6 +30,7 @@ object Prefetch { var projects: ((List<ProjectEntry>) -> Unit)? = null }
 class ImageLoader(private val auth: AuthManager, private val maxEntries: Int = 160) {
     private val lock = Mutex()
     private val decoded = LinkedHashMap<String, ImageBitmap>()
+    private var decodedBytes = 0L
     private val encoded = LinkedHashMap<String, ByteArray>()
     private var encodedBytes = 0L
     private val inFlight = HashMap<String, CompletableDeferred<ByteArray?>>()
@@ -81,7 +82,14 @@ class ImageLoader(private val auth: AuthManager, private val maxEntries: Int = 1
         lock.withLock { decoded[url]?.let { decoded.remove(url); decoded[url] = it; return it } }
         val data = bytes(url, true) ?: return null
         val bmp = runCatching { data.decodeToImageBitmap().cappedTo(MAX_DECODED_SIDE) }.getOrNull() ?: return null
-        lock.withLock { decoded[url] = bmp; while (decoded.size > maxEntries) decoded.remove(decoded.keys.first()) }
+        noteAspect(url, bmp)
+        // Bounded by memory, not by count: a few full-size attachments are worth dozens of thumbnails, and a phone that runs short
+        // drops GPU textures, which shows as images blinking blank.
+        lock.withLock {
+            decoded.remove(url)?.let { decodedBytes -= it.byteSize() }
+            decoded[url] = bmp; decodedBytes += bmp.byteSize()
+            while ((decoded.size > maxEntries || decodedBytes > MAX_DECODED_BYTES) && decoded.size > 1) { val k = decoded.keys.first(); decodedBytes -= decoded.remove(k)!!.byteSize() }
+        }
         return bmp
     }
 
@@ -95,12 +103,19 @@ class ImageLoader(private val auth: AuthManager, private val maxEntries: Int = 1
         }
     }
 
-    private companion object { const val MAX_ENCODED = 48L * 1024 * 1024; const val MAX_DECODED_SIDE = 1600 }
+    private companion object { const val MAX_ENCODED = 48L * 1024 * 1024; const val MAX_DECODED_SIDE = 1600; const val MAX_DECODED_BYTES = 72L * 1024 * 1024 }
 }
 
 /** Bitmaps already shown, read synchronously on the UI thread: a list item that scrolls back in has its image on its first frame instead of blinking blank. */
 private val shown = LinkedHashMap<String, ImageBitmap>()
-private const val SHOWN_MAX = 240
+private var shownBytes = 0L
+private const val SHOWN_MAX_BYTES = 48L * 1024 * 1024
+private fun ImageBitmap.byteSize() = width.toLong() * height * 4
+
+/** Width / height of every image loaded so far: a list item that scrolls back in reserves its space before the bitmap is ready, so nothing jumps. */
+private val aspects = HashMap<String, Float>()
+fun knownAspect(url: String): Float? = aspects[url]
+private fun noteAspect(url: String, bmp: ImageBitmap) { aspects[url] = bmp.width.toFloat() / bmp.height.coerceAtLeast(1) }
 
 @Composable
 fun rememberImage(loader: ImageLoader, url: String?): ImageBitmap? {
@@ -108,7 +123,11 @@ fun rememberImage(loader: ImageLoader, url: String?): ImageBitmap? {
         if (url == null) { value = null; return@produceState }
         shown[url]?.let { value = it; return@produceState }
         val bmp = loader.load(url)
-        if (bmp != null) { shown[url] = bmp; while (shown.size > SHOWN_MAX) shown.remove(shown.keys.first()) }
+        if (bmp != null) {
+            shown.remove(url)?.let { shownBytes -= it.byteSize() }
+            shown[url] = bmp; shownBytes += bmp.byteSize()
+            while (shownBytes > SHOWN_MAX_BYTES && shown.size > 1) { val k = shown.keys.first(); shownBytes -= shown.remove(k)!!.byteSize() }
+        }
         value = bmp
     }
     return v
