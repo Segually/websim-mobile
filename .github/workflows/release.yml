@@ -73,3 +73,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ github.event.release.tag_name }}" websim-linux-x64.tar.gz --clobber --repo "${{ github.repository }}"
+
+  windows-release:
+    name: Windows desktop build
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Package the app image
+        run: ./gradlew :desktopApp:createDistributable --no-daemon
+        shell: bash
+      - name: Archive
+        run: Compress-Archive -Path desktopApp/build/compose/binaries/main/app/desktopApp -DestinationPath websim-windows-x64.zip
+        shell: pwsh
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" websim-windows-x64.zip --clobber --repo "${{ github.repository }}"
+        shell: bash

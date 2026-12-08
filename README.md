@@ -2,7 +2,7 @@
 
 An **unofficial, community-built** mobile and desktop client for [websim.com](https://websim.com). It is not an official websim product and is not affiliated with or endorsed by websim.
 
-Built with Compose Multiplatform. Android first, plus a Linux/desktop (JVM) host.
+Built with Compose Multiplatform. Android first, plus a desktop (JVM) host for Linux and Windows.
 
 ## Build
 
