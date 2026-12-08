@@ -18,6 +18,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.Box
@@ -117,7 +121,7 @@ fun BuilderPage(info: BuilderInfo, services: AppServices, landscape: Boolean, to
     var refresh by remember { mutableStateOf(0) }
     var more by remember { mutableStateOf(false) }
     val bg = if (c.dark) Color(0xFF09090B) else Color(0xFFF4F4F5)
-    Column(Modifier.fillMaxSize().background(bg).padding(top = topInset, bottom = bottomInset)) {
+    Column(Modifier.fillMaxSize().background(bg).padding(top = topInset).windowInsetsPadding(WindowInsets(bottom = bottomInset).union(WindowInsets.ime))) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (landscape) Row(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { PreviewPlaceholder(chat, services, refresh = refresh) }
@@ -269,13 +273,14 @@ private fun ChatPane(chat: BuilderChat, services: AppServices) {
     // Follows the newest message while the reader is at the bottom; once they drag the chat away from it, it stays where they put it
     // (a build streams updates for minutes, and snapping back down on each one made the chat impossible to scroll).
     var follow by remember { mutableStateOf(true) }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     // True while any finger is down on the chat. Streamed updates must not scroll programmatically in that window: a snap between
     // touch-down and the drag starting steals the gesture, which is what made slow scrolls fail (observes only, never consumes).
     var touching by remember { mutableStateOf(false) }
     LaunchedEffect(list) {
         list.interactionSource.interactions.collect { i ->
             when (i) {
-                is androidx.compose.foundation.interaction.DragInteraction.Start -> follow = false
+                is androidx.compose.foundation.interaction.DragInteraction.Start -> { follow = false; keyboard?.hide() } // dragging the chat dismisses the keyboard (iOS has no dismiss button)
                 is androidx.compose.foundation.interaction.DragInteraction.Stop, is androidx.compose.foundation.interaction.DragInteraction.Cancel -> follow = !list.canScrollForward
             }
         }
@@ -396,7 +401,16 @@ private fun ChatComposer(chat: BuilderChat, services: AppServices) {
         Box(Modifier.fillMaxWidth().height(52.dp).tapNoRipple { runCatching { focus.requestFocus() }; keyboard?.show() }.padding(horizontal = 12.dp, vertical = 12.dp)) {
             if (draft.isEmpty()) BasicText(if (chat.messages.any { it is ChatMsg.Tool }) "What would you like to change?" else "What would you like to build?", style = wsText(16f, 24f, 400, c.placeholder))
             // Focused once, when the builder opens, so what was being typed in the shell carries on; switching tabs later doesn't take the focus back.
-            LaunchedEffect(chat) { if (!chat.composerFocused) { chat.composerFocused = true; runCatching { focus.requestFocus() } } }
+            LaunchedEffect(chat) {
+                if (!chat.composerFocused) {
+                    chat.composerFocused = true
+                    // The shell's own (focused) field is still on its way out when the builder opens; asking at once either loses to it or gets
+                    // closed with it, so the keyboard flashed up and went away. Wait for it to settle, then focus and show the keyboard.
+                    kotlinx.coroutines.delay(350)
+                    runCatching { focus.requestFocus() }
+                    keyboard?.show()
+                }
+            }
             BasicTextField(field, textStyle = wsText(16f, 24f, 400, c.text), cursorBrush = SolidColor(c.text), lineLimits = TextFieldLineLimits.MultiLine(), modifier = Modifier.fillMaxSize().focusRequester(focus).enterToSubmit { send() })
         }
         if (files.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -959,7 +973,7 @@ fun BuilderShell(services: AppServices, landscape: Boolean, topInset: Dp, bottom
             }
         }
     }
-    Column(Modifier.fillMaxSize().background(bg).padding(top = topInset, bottom = bottomInset)) {
+    Column(Modifier.fillMaxSize().background(bg).padding(top = topInset).windowInsetsPadding(WindowInsets(bottom = bottomInset).union(WindowInsets.ime))) {
         if (landscape) Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxHeight())
             Panel(Modifier.width(400.dp).fillMaxHeight().border(1.dp, line))
