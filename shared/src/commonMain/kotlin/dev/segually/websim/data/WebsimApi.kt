@@ -611,6 +611,43 @@ class WebsimApi(private val auth: AuthManager) {
         if (!r.ok) throw ApiException(r.status, "Couldn't upload files (${r.status})")
     }
 
+    /**
+     * The Assets panel's Create → Image / Voice Line: `POST /inference/run_image_generation` or `run_text_to_speech`, then the generated
+     * file's bytes (the bundle fetches the returned `url`). Error text follows the bundle: the server's `error`, else a fixed fallback.
+     */
+    suspend fun generateAsset(projectId: String, voice: Boolean, prompt: String, transparent: Boolean, referenceUrl: String?, voiceSampleUrl: String?): ByteArray {
+        val path = if (voice) "/inference/run_text_to_speech" else "/inference/run_image_generation"
+        val body = buildJsonObject {
+            put("project_id", projectId)
+            if (voice) { put("text", prompt); if (voiceSampleUrl != null) put("voice_sample", voiceSampleUrl) }
+            else {
+                put("prompt", prompt); put("transparent", transparent)
+                if (referenceUrl != null) put("image_inputs", kotlinx.serialization.json.JsonArray(listOf(buildJsonObject { put("url", referenceUrl) })))
+            }
+        }.toString()
+        fun obj(b: String) = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(b) as? kotlinx.serialization.json.JsonObject }.getOrNull()
+        fun str(o: kotlinx.serialization.json.JsonObject?, k: String) = (o?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+        var r = auth.api(HttpMethod.Post, path, body = body)
+        if (voice) {
+            // the site retries a busy TTS service (`tts_busy`) up to 4 times, waiting retry_after_seconds clamped to 1..10
+            var i = 0
+            while (r.status == 503 && str(obj(r.body), "code") == "tts_busy" && i < 3) {
+                val w = (obj(r.body)?.get("retry_after_seconds") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()?.coerceIn(1.0, 10.0) ?: 5.0
+                kotlinx.coroutines.delay((w * 1000).toLong()); r = auth.api(HttpMethod.Post, path, body = body); i++
+            }
+        }
+        if (!r.ok) {
+            val o = obj(r.body)
+            throw ApiException(r.status, when (str(o, "code")) {
+                "hourly_limit_anonymous" -> if (voice) null else "Hourly image generation limit reached"
+                "daily_limit" -> if (voice) null else "Daily image generation limit reached"
+                else -> null
+            } ?: str(o, "error") ?: if (voice) "Failed to generate voice" else "Failed to generate image")
+        }
+        val url = str(obj(r.body), "url") ?: throw ApiException(r.status, "No URL returned from generation")
+        return auth.getBytes(url) ?: throw ApiException(0, "Failed to fetch generated file")
+    }
+
     /** `GET /pinned`: the projects pinned to the sidebar. */
     suspend fun pinned(): List<ApiPin> {
         val r = auth.api(HttpMethod.Get, "/pinned")

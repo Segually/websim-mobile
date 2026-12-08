@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontFamily
@@ -573,6 +574,21 @@ internal fun AssetsPane(chat: BuilderChat, services: AppServices) {
     if (entries == null) { BasicText("Loading...", modifier = Modifier.padding(16.dp), style = wsText(16f, 24f, 400, c.text)); return }
     var uploading by remember { mutableStateOf(false) }
     val uploadScope = services.appScope
+    var genSheet by remember { mutableStateOf<String?>(null) } // "image" | "voice"
+    var generating by remember { mutableStateOf(false) }
+    var creatingBlank by remember { mutableStateOf(false) }
+    // site: an upload into a non-draft revision first starts a draft (`POST /projects/:id/revisions`) and moves the page to it
+    suspend fun draftVersion(): Int {
+        val rows = services.api.revisions(chat.info.projectId)
+        var v = chat.version
+        if (rows.firstOrNull { it.version == v }?.draft != true) { v = services.api.createDraftRevision(chat.info.projectId, v); chat.adopt(v) }
+        return v
+    }
+    suspend fun addFile(name: String, mime: String, bytes: ByteArray) {
+        val v = draftVersion()
+        services.api.uploadAssets(chat.info.projectId, v, listOf(Triple(name, mime, bytes)))
+        entries = services.api.revisionFileKeys(chat.info.projectId, v).sortedBy { e -> e.first }
+    }
     // site: the Upload / Create tiles show only when the viewer can edit the project
     val canEdit by produceState(false, chat.info.projectId) { value = services.api.permissions(chat.info.projectId)?.get("can_edit") == true }
     var query by remember { mutableStateOf("") }
@@ -596,6 +612,7 @@ internal fun AssetsPane(chat: BuilderChat, services: AppServices) {
     val dirs = inFolder.filter { '/' in it }.map { it.substringBefore('/') }.distinct().sorted()
     val here = inFolder.filter { '/' !in it }
     val border = if (c.dark) Color(0xFF525252) else Color(0xFFD1D5DB)
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             // site: `h2.text-base.font-semibold` "Project Assets (N)"
@@ -682,6 +699,20 @@ internal fun AssetsPane(chat: BuilderChat, services: AppServices) {
                     BasicText(if (uploading) "Uploading…" else "Upload file", style = wsText(14f, 20f, 500, ink))
                 }
             }
+            if (canEdit) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(if (gridView) 1 else maxLineSpan) }) {
+                AssetCreateTile(gridView, creatingBlank,
+                    onImage = { genSheet = "image" }, onVoice = { genSheet = "voice" },
+                    onBlank = {
+                        creatingBlank = true
+                        uploadScope.launch {
+                            runCatching { addFile(if (folder == null) "blank-canvas-${kotlin.time.Clock.System.now().toEpochMilliseconds()}.png" else "$folder/blank-canvas-${kotlin.time.Clock.System.now().toEpochMilliseconds()}.png", "image/png", blankCanvasPng()) }
+                                .onSuccess { services.showToast("Blank canvas created!", success = true) }
+                                .onFailure { services.showToast("Failed to create blank canvas") }
+                            creatingBlank = false
+                        }
+                    },
+                    onRecord = { services.showToast("Recording isn’t available in this app yet") })
+            }
             items(dirs.size) { i ->
                 val d = dirs[i]
                 val count = inFolder.count { it.startsWith("$d/") }
@@ -724,7 +755,11 @@ internal fun AssetsPane(chat: BuilderChat, services: AppServices) {
                         val key = entries?.firstOrNull { it.first == path }?.second
                         val preview by produceState<String?>(null, key) { value = if (key != null && tok(path) != null) runCatching { services.api.assetText(key).take(600) }.getOrNull() else null }
                         preview?.let { BasicText(it, modifier = Modifier.fillMaxSize().padding(4.dp), overflow = TextOverflow.Clip, style = wsText(3f, 4f, 400, ink.copy(alpha = 0.55f)).copy(fontFamily = FontFamily.Monospace)) }
-                        BasicText(mark, style = wsText(22f, 28f, 700, ink))
+                        // site (`ProjectAssetSquare`): image files show the picture, object-contain, on `checkerboard-sm` for png/webp
+                        val isImg = ext in setOf("png", "jpg", "jpeg", "gif", "webp", "avif", "bmp")
+                        val pic = if (isImg && key != null) dev.segually.websim.data.rememberImage(services.images, "https://project-assets.websim.com/$key") else null
+                        if (pic != null) androidx.compose.foundation.Image(pic, name, (if (ext == "png" || ext == "webp") Modifier.fillMaxSize().checkerboard(c.dark) else Modifier.fillMaxSize()), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                        else BasicText(mark, style = wsText(22f, 28f, 700, ink))
                     }
                     BasicText(name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp).widthIn(max = 100.dp), style = wsText(12f, 16f, 400, grey))
                     tok(path)?.let { BasicText(it, style = wsText(9f, 12f, 400, if (c.dark) Color(0xFF6B7280) else Color(0xFF9CA3AF))) }
@@ -735,6 +770,24 @@ internal fun AssetsPane(chat: BuilderChat, services: AppServices) {
                 }
             }
         }
+    }
+    genSheet?.let { kind ->
+        val voice = kind == "voice"
+        AssetGenSheet(voice, services, entries.orEmpty(), generating, onClose = { genSheet = null }) { prompt, transparent, ref, sample ->
+            generating = true
+            genSheet = null
+            uploadScope.launch {
+                runCatching {
+                    draftVersion()
+                    val bytes = services.api.generateAsset(chat.info.projectId, voice, prompt, transparent, ref, sample)
+                    val name = generatedAssetName(prompt, if (voice) "wav" else if (transparent) "png" else "jpg", folder)
+                    addFile(name, if (voice) "audio/wav" else if (transparent) "image/png" else "image/jpeg", bytes)
+                }.onSuccess { services.showToast(if (voice) "Voice line generated!" else "Image generated!", success = true) }
+                    .onFailure { services.showToast(it.message ?: "Failed to generate asset") }
+                generating = false
+            }
+        }
+    }
     }
 }
 
@@ -797,3 +850,12 @@ private fun AgentPicker(chat: BuilderChat, services: AppServices) {
 }
 
 private class Tone(val lightBg: Long, val darkBg: Long, val lightInk: Long, val darkInk: Long)
+
+/** The site's `.checkerboard-sm`: 4dp cells, the odd ones grey (#e0e0e0 on white; #4a4a4a on #333 in dark). */
+private fun Modifier.checkerboard(dark: Boolean): Modifier = this.drawBehind {
+    val cell = 4.dp.toPx()
+    drawRect(if (dark) Color(0xFF333333) else Color.White)
+    val grey = if (dark) Color(0xFF4A4A4A) else Color(0xFFE0E0E0)
+    val nx = kotlin.math.ceil(size.width / cell).toInt(); val ny = kotlin.math.ceil(size.height / cell).toInt()
+    for (i in 0 until nx) for (j in 0 until ny) if ((i + j) % 2 == 1) drawRect(grey, androidx.compose.ui.geometry.Offset(i * cell, j * cell), androidx.compose.ui.geometry.Size(cell, cell))
+}
