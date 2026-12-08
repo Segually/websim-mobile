@@ -4,6 +4,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.awt.SwingPanel
@@ -52,14 +56,34 @@ private class FixedResource(private val status: Int, private val mime: String, p
 }
 
 /** Projects in Chromium (JCEF): the app's host page (see [ProjectRuntimeHost]) in a Swing component inside Compose. */
+/** What is on screen where [panel] is (the heavyweight browser can't be drawn into a Compose bitmap), or null when the platform won't allow a capture. */
+private fun snapshotOf(panel: JPanel?): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
+    val p = panel ?: return null
+    if (!p.isShowing || p.width <= 0 || p.height <= 0) return null
+    val at = p.locationOnScreen
+    java.awt.Robot().createScreenCapture(java.awt.Rectangle(at.x, at.y, p.width, p.height)).toComposeImageBitmap()
+}.getOrNull()
+
 object DesktopProjectRuntime : ProjectRuntime {
     @Composable
     override fun Render(spec: ProjectRunSpec, control: ProjectRuntimeControl, modifier: Modifier) {
-        class Holder { var client: CefClient? = null; var browser: CefBrowser? = null; @Volatile var closed = false }
+        class Holder { var client: CefClient? = null; var browser: CefBrowser? = null; var panel: JPanel? = null; @Volatile var closed = false }
         val h = remember(spec) { Holder() }
+        // The native surface paints above Compose, so while a menu or dialog is open it is stepped aside. A snapshot of it stays in its place
+        // meanwhile, so the project never goes blank under a menu (it just holds still until the menu closes).
+        val covered = dev.segually.websim.platform.ProjectOverlay.covered
+        var frozen by remember(spec) { androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+        var away by remember(spec) { androidx.compose.runtime.mutableStateOf(false) }
+        androidx.compose.runtime.LaunchedEffect(covered) {
+            if (covered) { frozen = snapshotOf(h.panel); away = true }
+            else { away = false; androidx.compose.runtime.withFrameNanos { }; androidx.compose.runtime.withFrameNanos { }; frozen = null }
+        }
+        androidx.compose.foundation.layout.Box(modifier) {
+        frozen?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds) }
         androidx.compose.runtime.key(spec) {
-        SwingPanel(modifier = if (dev.segually.websim.platform.ProjectOverlay.covered) modifier.offset(x = 100000.dp) else modifier, factory = {
+        SwingPanel(modifier = if (away) Modifier.fillMaxSize().offset(x = 100000.dp) else Modifier.fillMaxSize(), factory = {
             val panel = JPanel(BorderLayout())
+            h.panel = panel
             val label = JLabel("Starting the browser…", SwingConstants.CENTER)
             panel.add(label, BorderLayout.CENTER)
             Thread {
@@ -87,6 +111,22 @@ object DesktopProjectRuntime : ProjectRuntime {
                             }
                         }
                     })
+                    // `<input type=file>` inside a project: CEF has no built-in chooser here, so without this handler nothing opens.
+                    client.addDialogHandler(object : org.cef.handler.CefDialogHandler {
+                        override fun onFileDialog(b: CefBrowser?, mode: org.cef.handler.CefDialogHandler.FileDialogMode?, title: String?, defaultPath: String?, filters: java.util.Vector<String>?, exts: java.util.Vector<String>?, descs: java.util.Vector<String>?, cb: org.cef.callback.CefFileDialogCallback?): Boolean {
+                            if (cb == null) return false
+                            Thread {
+                                val save = mode == org.cef.handler.CefDialogHandler.FileDialogMode.FILE_DIALOG_SAVE
+                                val d = java.awt.FileDialog(null as java.awt.Frame?, title?.takeIf { it.isNotBlank() } ?: if (save) "Save" else "Choose a file", if (save) java.awt.FileDialog.SAVE else java.awt.FileDialog.LOAD)
+                                d.isMultipleMode = mode == org.cef.handler.CefDialogHandler.FileDialogMode.FILE_DIALOG_OPEN_MULTIPLE
+                                defaultPath?.takeIf { it.isNotBlank() }?.let { java.io.File(it).let { f -> if (f.isDirectory) d.directory = f.path else { d.directory = f.parent; d.file = f.name } } }
+                                d.isVisible = true
+                                val picked = d.files.map { it.absolutePath }
+                                if (picked.isEmpty()) cb.Cancel() else cb.Continue(java.util.Vector(picked))
+                            }.start()
+                            return true
+                        }
+                    })
                     // A link that opens a new window goes to the system browser, as in the site's `window.open(…, "_blank")`.
                     client.addLifeSpanHandler(object : CefLifeSpanHandlerAdapter() {
                         override fun onBeforePopup(b: CefBrowser?, f: CefFrame?, targetUrl: String?, targetFrameName: String?): Boolean {
@@ -108,6 +148,7 @@ object DesktopProjectRuntime : ProjectRuntime {
             }.start()
             panel
         })
+        }
         }
         DisposableEffect(spec) {
             onDispose {

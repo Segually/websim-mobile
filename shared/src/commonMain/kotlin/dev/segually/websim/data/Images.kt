@@ -27,7 +27,12 @@ object Prefetch { var projects: ((List<ProjectEntry>) -> Unit)? = null }
  * Three tiers: decoded bitmaps in memory (small), the encoded bytes in memory (large), and the encoded bytes on disk, so a
  * second launch shows images without the network. Identical requests share one download.
  */
-class ImageLoader(private val auth: AuthManager, private val maxEntries: Int = 160) {
+class ImageLoader(private val auth: AuthManager, maxEntries: Int = 160) {
+    private val budget = auth.platform.imageCacheBytes
+    private val maxEntries = if (budget > 0) 800 else maxEntries
+    private val maxEncoded = if (budget > 0) budget / 2 else MAX_ENCODED
+    private val maxDecodedBytes = if (budget > 0) budget else MAX_DECODED_BYTES
+    init { if (budget > 0) shownMaxBytes = budget * 3 / 4 }
     private val lock = Mutex()
     private val decoded = LinkedHashMap<String, ImageBitmap>()
     private var decodedBytes = 0L
@@ -67,7 +72,7 @@ class ImageLoader(private val auth: AuthManager, private val maxEntries: Int = 1
             }
             if (data != null) lock.withLock {
                 encoded[url] = data; encodedBytes += data.size
-                while (encodedBytes > MAX_ENCODED && encoded.size > 1) { val k = encoded.keys.first(); encodedBytes -= encoded.remove(k)!!.size }
+                while (encodedBytes > maxEncoded && encoded.size > 1) { val k = encoded.keys.first(); encodedBytes -= encoded.remove(k)!!.size }
             }
         } finally {
             lock.withLock { inFlight.remove(url) }
@@ -88,7 +93,7 @@ class ImageLoader(private val auth: AuthManager, private val maxEntries: Int = 1
         lock.withLock {
             decoded.remove(url)?.let { decodedBytes -= it.byteSize() }
             decoded[url] = bmp; decodedBytes += bmp.byteSize()
-            while ((decoded.size > maxEntries || decodedBytes > MAX_DECODED_BYTES) && decoded.size > 1) { val k = decoded.keys.first(); decodedBytes -= decoded.remove(k)!!.byteSize() }
+            while ((decoded.size > maxEntries || decodedBytes > maxDecodedBytes) && decoded.size > 1) { val k = decoded.keys.first(); decodedBytes -= decoded.remove(k)!!.byteSize() }
         }
         return bmp
     }
@@ -109,7 +114,7 @@ class ImageLoader(private val auth: AuthManager, private val maxEntries: Int = 1
 /** Bitmaps already shown, read synchronously on the UI thread: a list item that scrolls back in has its image on its first frame instead of blinking blank. */
 private val shown = LinkedHashMap<String, ImageBitmap>()
 private var shownBytes = 0L
-private const val SHOWN_MAX_BYTES = 48L * 1024 * 1024
+private var shownMaxBytes = 48L * 1024 * 1024
 private fun ImageBitmap.byteSize() = width.toLong() * height * 4
 
 /** Width / height of every image loaded so far: a list item that scrolls back in reserves its space before the bitmap is ready, so nothing jumps. */
@@ -126,7 +131,7 @@ fun rememberImage(loader: ImageLoader, url: String?): ImageBitmap? {
         if (bmp != null) {
             shown.remove(url)?.let { shownBytes -= it.byteSize() }
             shown[url] = bmp; shownBytes += bmp.byteSize()
-            while (shownBytes > SHOWN_MAX_BYTES && shown.size > 1) { val k = shown.keys.first(); shownBytes -= shown.remove(k)!!.byteSize() }
+            while (shownBytes > shownMaxBytes && shown.size > 1) { val k = shown.keys.first(); shownBytes -= shown.remove(k)!!.byteSize() }
         }
         value = bmp
     }

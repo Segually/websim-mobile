@@ -142,6 +142,8 @@ fun SignedInDesktop(
     // grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)), gap 16, inside a 1264px-max box
     val contentWidth = minOf(1264.dp, mainWidth - 32.dp)
     val columns = ((contentWidth + 16.dp) / 316.dp).toInt().coerceAtLeast(1)
+    // Built here (not inside the LazyColumn's content lambda) so every page that lands hands the list new content; reading it only inside the lambda left the grid empty after a layout switch.
+    val gridRows = home.feed.items.chunked(columns)
     val searchMax = when {
         width >= 1024.dp -> 450.dp
         width >= 768.dp -> 400.dp
@@ -151,6 +153,8 @@ fun SignedInDesktop(
     Box(Modifier.fillMaxSize().background(c.page)) {
         Row(Modifier.fillMaxSize()) {
             androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.components.LocalHoverFrozen provides listState.isScrollInProgress) {
+            // Re-created once when the first page lands: a list first measured empty (e.g. just after the layout switched from the phone one) kept showing nothing until the window was resized.
+            androidx.compose.runtime.key(gridRows.isEmpty()) {
             LazyColumn(Modifier.weight(1f).fillMaxHeight().padding(start = startInset, top = topInset), state = listState) {
                 item { Column(Modifier.fillMaxWidth()) {
                     Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.TopCenter) {
@@ -196,7 +200,7 @@ fun SignedInDesktop(
                     }
                 } }
                 if (tab == 1) feedPostItems(posts, services, mobile = false, account = account, sidePad = maxOf(16.dp, (mainWidth - startInset - 744.dp) / 2))
-                else items(home.feed.items.chunked(columns), key = { row -> row.first().project!!.id }) { row ->
+                else items(gridRows, key = { row -> row.first().project!!.id }) { row ->
                     Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.TopCenter) {
                         Row(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             row.forEach { e ->
@@ -207,6 +211,7 @@ fun SignedInDesktop(
                     }
                 }
                 if (tab == 0) item { FeedFooter(home.feed, home.searching, onRetry = home::retry) }
+            }
             }
             }
             androidx.compose.animation.AnimatedVisibility(

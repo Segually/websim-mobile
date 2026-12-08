@@ -82,7 +82,10 @@ fun DesktopHome(
         else -> 350.dp
     }
     val n = heroes.size
+    val gridRows = grid.items.chunked(columns)
     val c = WsTheme.colors
+    // Re-created once the first page lands (a list first measured empty stayed blank until the window was resized).
+    androidx.compose.runtime.key(gridRows.isEmpty()) {
     LazyColumn(Modifier.fillMaxSize().background(c.page), state = listState) {
         item {
             Column(Modifier.fillMaxWidth().padding(top = topInset)) {
@@ -151,7 +154,7 @@ fun DesktopHome(
             }
         }
         item { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(start = 8.dp, top = 40.dp, bottom = 16.dp)) { HotChip() } } }
-        items(grid.items.chunked(columns), key = { it.first().project!!.id }) { row ->
+        items(gridRows, key = { it.first().project!!.id }) { row ->
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             Row(Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 20.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 row.forEach { p ->
@@ -164,5 +167,6 @@ fun DesktopHome(
             }
             }
         }
+    }
     }
 }

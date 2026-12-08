@@ -27,6 +27,8 @@ interface PlatformServices {
     val blobCache: BlobCache? get() = null
     /** Whether pages show a Back button; the desktop host never does (it navigates from its rail). */
     val showsBackButton: Boolean get() = true
+    /** Bytes the decoded-image cache may hold; 0 keeps the small phone defaults. Desktop sizes it from its heap so scrolling back never re-decodes a photo. */
+    val imageCacheBytes: Long get() = 0L
     /** Saves a remote file for the user (Android download manager, desktop save dialog). */
     fun download(url: String, fileName: String) {}
     /** Saves bytes the app built (the project zip) to where the user keeps downloads; returns false where that isn't possible. */
