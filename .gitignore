@@ -8,3 +8,8 @@ local.properties
 captures/
 *.jks
 *.keystore
+session.json
+*.apk
+*.aab
+*.tar.gz
+*.log
