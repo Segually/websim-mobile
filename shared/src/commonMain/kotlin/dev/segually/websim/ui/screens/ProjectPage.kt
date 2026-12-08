@@ -165,12 +165,19 @@ internal class CommentThread(private val services: AppServices, private val proj
     suspend fun post(text: String, parentId: String? = null, credits: Int = 0, poll: dev.segually.websim.data.WebsimApi.PollDraft? = null): Boolean {
         if (services.userId == null) { services.showToast("Log in to comment"); return false }
         posting = true
-        val ok = runCatching { services.api.postComment(projectId, text.trim(), parentId, parentId, source, credits.takeIf { it >= 10 }, poll) }.onSuccess { c ->
+        val ok = runCatching { services.api.postComment(projectId, text.trim(), parentId, parentId, "comments", credits.takeIf { it >= 10 }, poll) }.onSuccess { c ->
             if (parentId == null) items = listOf(c) + items.orEmpty()
             else { replies[parentId] = replies[parentId].orEmpty() + c; if (parentId !in expanded) expanded.add(parentId); items = items?.map { if (it.id == parentId) it.copy(replyCount = it.replyCount + 1) else it } }
         }.onFailure { services.showToast("Couldn't post comment") }.isSuccess
         posting = false
         return ok
+    }
+
+    /** The project creator pins or unpins a comment (`PATCH {pinned}`); the first page is re-read afterwards, as the site does. */
+    suspend fun pin(comment: ApiComment, pinned: Boolean) {
+        runCatching { services.api.pinComment(projectId, comment.id, pinned) }
+            .onSuccess { services.showToast(if (pinned) "Comment pinned" else "Comment unpinned"); refresh() }
+            .onFailure { services.showToast("Couldn't ${if (pinned) "pin" else "unpin"} comment") }
     }
 
     suspend fun toggle(comment: ApiComment, emoji: String) {
@@ -400,7 +407,7 @@ internal fun CommentRow(comment: ApiComment, thread: CommentThread, services: Ap
                 tip?.let { TipChip(it.creditsSpent) }
                 parseInstant(comment.createdAt)?.let { BasicText(timeAgo(it), maxLines = 1, style = wsText(11f, 16.5f, 400, Color(0xFF9CA3AF))) }
                 Spacer(Modifier.weight(1f))
-                CommentMenu(comment, services)
+                CommentMenu(comment, services, creatorId = thread.creatorId, onPin = { pin -> scope.launch { thread.pin(comment, pin) } })
             }
             if (!(anyPoll != null && comment.rawContent?.trim() == anyPoll.question.trim())) PostBody(comment, services)
             if (pollCard != null) PollCardView(pollCard, comment, services)

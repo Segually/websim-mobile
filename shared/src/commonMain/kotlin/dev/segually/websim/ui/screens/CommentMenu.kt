@@ -55,28 +55,35 @@ private val ReportReasons = listOf(
     "terrorism" to "Promotes terrorism",
 )
 
-/** The "…" on a comment or post: copy link, report (others') or delete (own). */
+/**
+ * The "…" on a comment or post, as the site's: Pin/Unpin (the project's creator, on the project page), Copy link, Delete (the
+ * comment's author or the project's creator) and Report (anyone else's comment).
+ */
 @Composable
-internal fun CommentMenu(comment: ApiComment, services: AppServices) {
+internal fun CommentMenu(comment: ApiComment, services: AppServices, creatorId: String? = null, onPin: ((Boolean) -> Unit)? = null) {
     val c = WsTheme.colors
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     var open by remember { mutableStateOf(false) }
     var reporting by remember { mutableStateOf(false) }
     val mine = services.userId != null && comment.author?.id == services.userId
+    val isCreator = services.userId != null && creatorId == services.userId
+    val canPin = isCreator && onPin != null && comment.parentCommentId == null
+    val canDelete = mine || isCreator
     val menuBg = if (c.dark) Color(0xFF1B1B1D) else Color.White
     Box {
         Box(Modifier.size(24.dp).tapNoRipple { open = true }, contentAlignment = Alignment.Center) { LucideIcon(Lucide.Ellipsis, 16.dp, c.text) }
         if (open) dev.segually.websim.ui.components.AnchoredPopup(dev.segually.websim.ui.components.MenuSide.End, { open = false }) {
             val shape = RoundedCornerShape(8.dp)
             Column(Modifier.popIn().width(180.dp).shadow(10.dp, shape).clip(shape).background(menuBg).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), shape).padding(4.dp)) {
+                if (canPin) Item(if (comment.pinned) "Unpin" else "Pin", c.text) { open = false; onPin?.invoke(!comment.pinned) }
                 Item("Copy link", c.text) {
                     open = false
                     val pid = comment.projectId
                     clipboard.setText(AnnotatedString("https://websim.com/p/$pid?comment=${comment.id}"))
                     services.showToast("Comment link copied to clipboard")
                 }
-                if (mine) Item("Delete", Color(0xFFEF4444)) {
+                if (canDelete) Item("Delete", Color(0xFFEF4444)) {
                     open = false
                     val pid = comment.projectId
                     if (pid != null) {
@@ -86,7 +93,8 @@ internal fun CommentMenu(comment: ApiComment, services: AppServices) {
                                 .onFailure { services.deletedComments -= comment.id; services.showToast("Couldn't delete comment") }
                         }
                     }
-                } else Item("Report", c.text) { open = false; reporting = true }
+                }
+                if (!mine) Item("Report", c.text) { open = false; reporting = true }
             }
         }
     }

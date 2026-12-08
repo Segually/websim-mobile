@@ -337,11 +337,15 @@ class WebsimApi(private val auth: AuthManager) {
 
     suspend fun postFeed(text: String): ApiComment = postComment(FEED_PROJECT_ID, text, source = "comments")
 
-    /** `POST /projects/:id/comments` `{content, source:"project", parent_comment_id?, reply_to_id?}` → 201 `{comment}` (verified live). */
     /** A poll to attach (`data` in the site's body); [expiresAt] is ISO-8601 or null for "never closes". */
     class PollDraft(val question: String, val options: List<String>, val expiresAt: String?)
 
-    suspend fun postComment(projectId: String, text: String, parentId: String? = null, replyToId: String? = null, source: String = "project", credits: Int? = null, poll: PollDraft? = null): ApiComment {
+    /**
+     * `POST /projects/:id/comments` `{content, source, parent_comment_id?, reply_to_id?}` → 201 `{comment}` (verified live).
+     * The site's own composers send `source: "comments"`; `"project"` is what a project's own code sends through its
+     * `postComment` bridge, and the site labels those "App" ("Posted by the project app on this user's behalf").
+     */
+    suspend fun postComment(projectId: String, text: String, parentId: String? = null, replyToId: String? = null, source: String = "comments", credits: Int? = null, poll: PollDraft? = null): ApiComment {
         val body = buildJsonObject {
             put("content", text)
             put("source", source)
@@ -378,6 +382,12 @@ class WebsimApi(private val auth: AuthManager) {
     suspend fun deleteComment(projectId: String, commentId: String) {
         val r = auth.api(HttpMethod.Delete, "/projects/$projectId/comments/$commentId")
         if (!r.ok) throw ApiException(r.status, "Couldn't delete (${r.status})")
+    }
+
+    /** `PATCH /projects/:id/comments/:cid` `{pinned}` → 200 (the project's creator pins; verified live). */
+    suspend fun pinComment(projectId: String, commentId: String, pinned: Boolean) {
+        val r = auth.api(HttpMethod.Patch, "/projects/$projectId/comments/$commentId", body = buildJsonObject { put("pinned", pinned) }.toString())
+        if (!r.ok) throw ApiException(r.status, "Couldn't ${if (pinned) "pin" else "unpin"} (${r.status})")
     }
 
     /** `POST /reports` `{type:"comment", reason, comment_id}` (from the site's bundle; reasons are the keys of its `W9` table). */
