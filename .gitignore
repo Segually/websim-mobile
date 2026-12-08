@@ -6,3 +6,5 @@ local.properties
 .kotlin/
 .DS_Store
 captures/
+*.jks
+*.keystore
