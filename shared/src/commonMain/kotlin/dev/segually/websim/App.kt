@@ -131,11 +131,6 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
 
         }
 
-        if (services.builder == null && services.builderStarting) {
-            Box(Modifier.fillMaxSize().padding(end = if (landscape && state is AuthState.SignedIn) 60.dp else 0.dp).blockInput()) {
-                dev.segually.websim.ui.screens.BuilderShell(services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding())
-            }
-        }
         services.builder?.let { info ->
             Box(Modifier.fillMaxSize().padding(end = if (landscape && state is AuthState.SignedIn) 60.dp else 0.dp).blockInput()) {
                 androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.screens.LocalVideoCovered provides (hasProfile || hasProject || hasPage)) {
@@ -156,6 +151,14 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
                 androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.screens.LocalVideoCovered provides hasPage) {
                 dev.segually.websim.ui.screens.ProjectPage(open, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.openProject = null }
                 }
+            }
+        }
+
+        // Above every page while the builder session is being created, so Create answers at once (a project page's native surface steps aside).
+        if (services.builder == null && services.builderStarting) {
+            dev.segually.websim.platform.ProjectOverlay.Cover()
+            Box(Modifier.fillMaxSize().padding(end = if (landscape && state is AuthState.SignedIn) 60.dp else 0.dp).blockInput()) {
+                dev.segually.websim.ui.screens.BuilderShell(services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding())
             }
         }
 

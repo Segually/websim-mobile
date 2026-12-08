@@ -104,7 +104,7 @@ internal fun ProjectPlayer(entry: ProjectEntry, services: AppServices, modifier:
     // (an exception here must not end the loop: a long session would then run on an expired token)
     LaunchedEffect(p.id) { while (true) { delay(5 * 60_000L); runCatching { services.api.accessToken()?.let { control.setToken(it, services.api.siteCookies()) } } } }
     val t = token; val code = js; val jar = cookies
-    if (t == null || code == null || jar == null) { PlayerThumb(entry, services, modifier, scale); return }
+    if (t == null || code == null || jar == null) { dev.segually.websim.ui.components.PlayerSkeleton(modifier); return }
     // The browser is created for the version shown first and reused: a later version (History, or the builder's next revision)
     // is handed to the running host, which rebuilds only the project's frame — no new browser, no new host page.
     val spec = remember(p.id, dark, code) {
@@ -116,7 +116,15 @@ internal fun ProjectPlayer(entry: ProjectEntry, services: AppServices, modifier:
     LaunchedEffect(spec, version, hostReady) {
         if (hostReady && version != applied) { applied = version; control.reload(version) }
     }
-    Box(modifier) { runtime.Render(spec, control, Modifier.matchParentSize()) }
+    // A placeholder fills the frame until the project's page reports it has loaded (the embedded browser behind it starts blank); a project that never reports isn't hidden forever.
+    var gaveUp by remember(p.id) { mutableStateOf(false) }
+    LaunchedEffect(p.id) { delay(20_000); gaveUp = true }
+    val showShell = !hostReady && !gaveUp
+    if (showShell) dev.segually.websim.platform.ProjectOverlay.Cover()
+    Box(modifier) {
+        runtime.Render(spec, control, Modifier.matchParentSize())
+        if (showShell) dev.segually.websim.ui.components.PlayerSkeleton(Modifier.matchParentSize())
+    }
     ask?.let { (pid, title) ->
         val c = WsTheme.colors
         val shape = RoundedCornerShape(12.dp)

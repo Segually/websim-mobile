@@ -167,6 +167,11 @@ fun DesktopHome(
             }
             }
         }
+        if (grid.loading) item {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                dev.segually.websim.ui.components.ProjectGridSkeleton(columns, rows = if (grid.items.isEmpty()) 3 else 1, gap = 20.dp, modifier = Modifier.widthIn(max = 1280.dp).padding(start = 8.dp, end = 8.dp, bottom = 20.dp))
+            }
+        }
     }
     }
 }

@@ -372,7 +372,7 @@ internal fun CommentsList(thread: CommentThread, comments: List<ApiComment>?, se
                 }
             }
         }
-        if (comments == null) item { BasicText("Loading…", modifier = Modifier.padding(16.dp), style = wsText(14f, 20f, 400, c.muted)) }
+        if (comments == null) item { Column { repeat(4) { dev.segually.websim.ui.components.CommentSkeleton() } } }
         else {
             items(comments, key = { it.id }) { CommentRow(it, thread, services, sidePad) }
             if (thread.hasMore) item(key = "more") {
@@ -454,7 +454,7 @@ private fun MobileProject(entry: ProjectEntry, services: AppServices, like: Like
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth().padding(top = topInset)) {
                 ProjectPlayer(entry, services, Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)), ContentScale.Fit)
-                if (services.api.platform.showsBackButton) Box(Modifier.align(Alignment.TopStart).padding(8.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).tapNoRipple(onClose), contentAlignment = Alignment.Center) {
+                Box(Modifier.align(Alignment.TopStart).padding(8.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).tapNoRipple(onClose), contentAlignment = Alignment.Center) {
                     LucideIcon(Lucide.ArrowLeft, 18.dp, ink)
                 }
             }

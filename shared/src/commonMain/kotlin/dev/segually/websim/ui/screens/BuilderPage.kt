@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -127,7 +128,7 @@ fun BuilderPage(info: BuilderInfo, services: AppServices, landscape: Boolean, to
                 val tabBg by androidx.compose.animation.animateColorAsState(if (on) (if (c.dark) Color(0xFF3F3F46) else Color(0xFFD4D4D8)) else Color.Transparent, tween(150, easing = dev.segually.websim.ui.components.SiteEase))
                 Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(tabBg).tapNoRipple(onClick), contentAlignment = Alignment.Center) { content() }
             }
-            if (services.api.platform.showsBackButton) Tab(false, onClose) { LucideIcon(Lucide.ArrowLeft, 20.dp, ink) }
+            Tab(false, onClose) { LucideIcon(Lucide.ArrowLeft, 20.dp, ink) }
             Tab(tab == "preview", { tab = "preview" }) { LucideIcon(Lucide.Monitor, 20.dp, ink) }
             Tab(tab == "build" || tab == "history", { tab = "build" }) { LucideIcon(Lucide.Hammer, 20.dp, ink) }
             Tab(tab == "assets", { tab = "assets" }) { LucideIcon(Lucide.LayoutGrid, 20.dp, ink) }
@@ -328,7 +329,10 @@ private fun ChatComposer(chat: BuilderChat, services: AppServices) {
     Column(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF171717) else Color.White).border(1.dp, line, RoundedCornerShape(12.dp))) {
         Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp, vertical = 12.dp)) {
             if (draft.isEmpty()) BasicText(if (chat.messages.any { it is ChatMsg.Tool }) "What would you like to change?" else "What would you like to build?", style = wsText(16f, 24f, 400, c.placeholder))
-            BasicTextField(draft, { draft = it }, textStyle = wsText(16f, 24f, 400, c.text), cursorBrush = SolidColor(c.text), modifier = Modifier.fillMaxSize().enterToSubmit { send() })
+            val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+            // Focused on arrival, so what the user was typing in the shell carries on without a click.
+            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+            BasicTextField(draft, { draft = it }, textStyle = wsText(16f, 24f, 400, c.text), cursorBrush = SolidColor(c.text), modifier = Modifier.fillMaxSize().focusRequester(focus).enterToSubmit { send() })
         }
         if (files.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             files.forEachIndexed { i, f ->
@@ -882,7 +886,9 @@ fun BuilderShell(services: AppServices, landscape: Boolean, topInset: Dp, bottom
             Column(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF171717) else Color.White).border(1.dp, line, RoundedCornerShape(12.dp))) {
                 Box(Modifier.fillMaxWidth().height(52.dp).padding(12.dp)) {
                     if (services.queuedPrompt.isEmpty()) BasicText("What would you like to build?", style = wsText(16f, 24f, 400, c.placeholder))
-                    BasicTextField(services.queuedPrompt, { services.queuedPrompt = it }, textStyle = wsText(16f, 24f, 400, c.text), cursorBrush = SolidColor(c.text), modifier = Modifier.fillMaxSize())
+                    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                    BasicTextField(services.queuedPrompt, { services.queuedPrompt = it }, textStyle = wsText(16f, 24f, 400, c.text), cursorBrush = SolidColor(c.text), modifier = Modifier.fillMaxSize().focusRequester(focus))
                 }
                 Spacer(Modifier.height(36.dp))
             }
@@ -895,3 +901,4 @@ fun BuilderShell(services: AppServices, landscape: Boolean, topInset: Dp, bottom
         } else Panel(Modifier.fillMaxSize())
     }
 }
+

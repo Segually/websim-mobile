@@ -106,6 +106,7 @@ fun MobileHome(
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
+            if (grid.loading) item { dev.segually.websim.ui.components.ProjectGridSkeleton(2, rows = if (grid.items.isEmpty()) 3 else 1, gap = 10.dp, modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 10.dp)) }
             item {
                 Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
                     Row(Modifier.tapNoRipple { grid.loadMore() }.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {

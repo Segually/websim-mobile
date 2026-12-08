@@ -210,7 +210,7 @@ fun SignedInDesktop(
                         }
                     }
                 }
-                if (tab == 0) item { FeedFooter(home.feed, home.searching, onRetry = home::retry) }
+                if (tab == 0) item { FeedFooter(home.feed, home.searching, onRetry = home::retry, columns = columns, gap = 16.dp, sidePad = 16.dp) }
             }
             }
             }
@@ -344,7 +344,7 @@ fun SignedInMobile(
                         if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
-                if (tab == 0) item { FeedFooter(home.feed, home.searching, onRetry = home::retry) }
+                if (tab == 0) item { FeedFooter(home.feed, home.searching, onRetry = home::retry, columns = 2, gap = 10.dp, sidePad = 8.dp) }
             }
             Column(Modifier.fillMaxWidth().background(c.navBg)) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(c.navBorder))
@@ -366,10 +366,15 @@ fun SignedInMobile(
 
 
 @Composable
-private fun FeedFooter(feed: dev.segually.websim.data.PagedFeed, searching: Boolean, onRetry: () -> Unit) {
+private fun FeedFooter(feed: dev.segually.websim.data.PagedFeed, searching: Boolean, onRetry: () -> Unit, columns: Int, gap: androidx.compose.ui.unit.Dp, sidePad: androidx.compose.ui.unit.Dp) {
     val c = WsTheme.colors
     val err = feed.error
-    if (err != null) {
+    if (err == null && feed.loading) {
+        // Placeholder cards, laid out like the grid, while a page is on its way (a whole screenful for the first one).
+        Box(Modifier.fillMaxWidth().padding(horizontal = sidePad), contentAlignment = Alignment.TopCenter) {
+            dev.segually.websim.ui.components.ProjectGridSkeleton(columns, rows = if (feed.items.isEmpty()) 3 else 1, gap = gap, modifier = Modifier.widthIn(max = 1280.dp).padding(bottom = 16.dp))
+        }
+    } else if (err != null) {
         Column(Modifier.fillMaxWidth().padding(16.dp).tapNoRipple(onRetry), horizontalAlignment = Alignment.CenterHorizontally) {
             BasicText(if (searching) "Search error: $err" else err, style = wsText(14f, 20f, 400, c.muted))
         }

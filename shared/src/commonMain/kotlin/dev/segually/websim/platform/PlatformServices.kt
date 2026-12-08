@@ -25,7 +25,7 @@ interface PlatformServices {
     val projectRuntime: ProjectRuntime? get() = null
     /** Persistent, size-bounded byte store for downloaded images (the app's cache folder); null where there is none. */
     val blobCache: BlobCache? get() = null
-    /** Whether pages show a Back button; the desktop host never does (it navigates from its rail). */
+    /** Whether the desktop-style (wide) layout shows a Back button; the desktop host never does (it navigates from its rail). The phone-style layout always has one, even in a narrow desktop window. */
     val showsBackButton: Boolean get() = true
     /** Bytes the decoded-image cache may hold; 0 keeps the small phone defaults. Desktop sizes it from its heap so scrolling back never re-decodes a photo. */
     val imageCacheBytes: Long get() = 0L

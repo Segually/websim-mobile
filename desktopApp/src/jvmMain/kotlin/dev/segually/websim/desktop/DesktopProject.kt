@@ -7,7 +7,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.awt.SwingPanel
@@ -56,32 +55,16 @@ private class FixedResource(private val status: Int, private val mime: String, p
 }
 
 /** Projects in Chromium (JCEF): the app's host page (see [ProjectRuntimeHost]) in a Swing component inside Compose. */
-/** What is on screen where [panel] is (the heavyweight browser can't be drawn into a Compose bitmap), or null when the platform won't allow a capture. */
-private fun snapshotOf(panel: JPanel?): androidx.compose.ui.graphics.ImageBitmap? = runCatching {
-    val p = panel ?: return null
-    if (!p.isShowing || p.width <= 0 || p.height <= 0) return null
-    val at = p.locationOnScreen
-    java.awt.Robot().createScreenCapture(java.awt.Rectangle(at.x, at.y, p.width, p.height)).toComposeImageBitmap()
-}.getOrNull()
-
 object DesktopProjectRuntime : ProjectRuntime {
     @Composable
     override fun Render(spec: ProjectRunSpec, control: ProjectRuntimeControl, modifier: Modifier) {
         class Holder { var client: CefClient? = null; var browser: CefBrowser? = null; var panel: JPanel? = null; @Volatile var closed = false }
         val h = remember(spec) { Holder() }
-        // The native surface paints above Compose, so while a menu or dialog is open it is stepped aside. A snapshot of it stays in its place
-        // meanwhile, so the project never goes blank under a menu (it just holds still until the menu closes).
+        // The native surface paints above Compose, so while a menu or dialog is open it is stepped aside.
         val covered = dev.segually.websim.platform.ProjectOverlay.covered
-        var frozen by remember(spec) { androidx.compose.runtime.mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-        var away by remember(spec) { androidx.compose.runtime.mutableStateOf(false) }
-        androidx.compose.runtime.LaunchedEffect(covered) {
-            if (covered) { frozen = snapshotOf(h.panel); away = true }
-            else { away = false; androidx.compose.runtime.withFrameNanos { }; androidx.compose.runtime.withFrameNanos { }; frozen = null }
-        }
         androidx.compose.foundation.layout.Box(modifier) {
-        frozen?.let { androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds) }
         androidx.compose.runtime.key(spec) {
-        SwingPanel(modifier = if (away) Modifier.fillMaxSize().offset(x = 100000.dp) else Modifier.fillMaxSize(), factory = {
+        SwingPanel(modifier = if (covered) Modifier.fillMaxSize().offset(x = 100000.dp) else Modifier.fillMaxSize(), factory = {
             val panel = JPanel(BorderLayout())
             h.panel = panel
             val label = JLabel("Starting the browser…", SwingConstants.CENTER)

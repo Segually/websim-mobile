@@ -235,7 +235,7 @@ fun ProfilePage(username: String, services: AppServices, landscape: Boolean, top
         }
     } else {
         Column(Modifier.fillMaxSize().background(if (c.dark) Color(0xFF171717) else Color(0xFFF4F4F5)).padding(top = topInset)) {
-            if (services.api.platform.showsBackButton) Row(Modifier.fillMaxWidth().height(34.dp).background(bg).padding(horizontal = 8.dp).padding(top = 4.dp), verticalAlignment = Alignment.Top) {
+            Row(Modifier.fillMaxWidth().height(34.dp).background(bg).padding(horizontal = 8.dp).padding(top = 4.dp), verticalAlignment = Alignment.Top) {
                 Row(Modifier.height(30.dp).tapNoRipple(onClose), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) { LucideIcon(Lucide.ArrowLeft, 18.dp, if (c.dark) Color(0xFF9CA3AF) else Color(0xFF6B7280)) }
                     BasicText("Back", modifier = Modifier.padding(start = 4.dp), style = wsText(14f, 20f, 500, if (c.dark) Color(0xFFD1D5DB) else Color(0xFF374151)))
