@@ -136,19 +136,19 @@ internal fun EmojiPickerPopup(services: AppServices, onPick: (String) -> Unit, o
 private fun sectionStart(sections: List<Pair<String, List<String>>>, index: Int): Int =
     sections.take(index).sumOf { (_, n) -> if (n.isEmpty()) 0 else 1 + (n.size + 8) / 9 }
 
-private const val EmojiSheetUrl = "https://websim.com/emoji-15.png"
-
 /** One emoji drawn from the site's Twemoji sprite sheet (61×61 cells of 66px, art inset by 1px); the native glyph shows until the sheet is in. */
 @Composable
 internal fun EmojiGlyph(services: AppServices, name: String, size: androidx.compose.ui.unit.Dp, tone: Color) {
-    val sheet = dev.segually.websim.data.rememberImage(services.images, EmojiSheetUrl)
+    val sheet = dev.segually.websim.data.rememberImage(services.images, dev.segually.websim.data.EMOJI_SHEET_URL)
     val cell = services.emojiCells[name]
     if (sheet != null && cell != null) {
+        // The sheet is shrunk when it is loaded (memory), so the cell grid is scaled by the same factor.
+        val k = sheet.width.toFloat() / dev.segually.websim.data.EMOJI_SHEET_FULL
         androidx.compose.foundation.Canvas(Modifier.size(size)) {
             drawImage(
                 sheet,
-                srcOffset = androidx.compose.ui.unit.IntOffset(cell.first * 66 + 1, cell.second * 66 + 1),
-                srcSize = androidx.compose.ui.unit.IntSize(64, 64),
+                srcOffset = androidx.compose.ui.unit.IntOffset(((cell.first * 66 + 1) * k).toInt(), ((cell.second * 66 + 1) * k).toInt()),
+                srcSize = androidx.compose.ui.unit.IntSize((64 * k).toInt().coerceAtLeast(1), (64 * k).toInt().coerceAtLeast(1)),
                 dstSize = androidx.compose.ui.unit.IntSize(this.size.width.toInt(), this.size.height.toInt()),
                 filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium,
             )

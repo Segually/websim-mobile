@@ -16,6 +16,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+
+/** The site's Twemoji sprite sheet: 61 × 61 cells of 66px (4026px square). Kept larger than other pictures so each emoji still has detail. */
+const val EMOJI_SHEET_URL = "https://websim.com/emoji-15.png"
+const val EMOJI_SHEET_FULL = 4026
+private const val EMOJI_SHEET_SIDE = 61 * 44
 
 /** Set once by the app: pages call it with every list they load so their images are fetched before they scroll into view. */
 object Prefetch { var projects: ((List<ProjectEntry>) -> Unit)? = null }
@@ -86,7 +92,9 @@ class ImageLoader(private val auth: AuthManager, maxEntries: Int = 160) {
     suspend fun load(url: String): ImageBitmap? {
         lock.withLock { decoded[url]?.let { decoded.remove(url); decoded[url] = it; return it } }
         val data = bytes(url, true) ?: return null
-        val bmp = runCatching { data.decodeToImageBitmap().cappedTo(MAX_DECODED_SIDE) }.getOrNull() ?: return null
+        // Decoding (and shrinking) a big picture takes long enough to freeze the UI if it runs on the caller's thread.
+        val cap = if (url == EMOJI_SHEET_URL) EMOJI_SHEET_SIDE else MAX_DECODED_SIDE
+        val bmp = withContext(Dispatchers.Default) { runCatching { data.decodeToImageBitmap().cappedTo(cap) }.getOrNull() } ?: return null
         noteAspect(url, bmp)
         // Bounded by memory, not by count: a few full-size attachments are worth dozens of thumbnails, and a phone that runs short
         // drops GPU textures, which shows as images blinking blank.

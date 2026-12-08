@@ -25,6 +25,7 @@ kotlin {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.ui)
+            implementation(libs.compose.backhandler)
             implementation(libs.compose.resources)
             implementation(libs.composables.core)
             implementation(libs.lucide)
@@ -43,6 +44,7 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)
             implementation(libs.kotlinx.coroutines.android)
+            implementation(libs.androidx.media3.exoplayer)
         }
     }
 }

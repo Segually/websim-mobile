@@ -87,6 +87,9 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
     var error by mutableStateOf<String?>(null)
         private set
 
+    /** The composer takes the keyboard focus once, when the builder opens (not again each time the Build tab is shown). */
+    var composerFocused = false
+
     /** A version whose index.html the Assets tab should open (History → View source). */
     var sourceVersion by mutableStateOf<Int?>(null)
 

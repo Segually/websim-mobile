@@ -56,6 +56,7 @@ fun App(auth: AuthManager, startWithLogin: Boolean = false, darkTheme: Boolean =
     }
 }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
     val state by auth.state.collectAsState()
@@ -94,6 +95,21 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
     }
     androidx.compose.runtime.SideEffect { services.me = signedIn?.user?.username; services.isAdmin = signedIn?.user?.isAdmin == true }
     val account = signedIn?.let { AccountUi(it.user.username ?: it.user.email ?: "", avatar) { dev.segually.websim.data.FeedCache.clear(); auth.signOut() } }
+
+    // The system back gesture / button closes the topmost layer (the same layers, in the same order, that are stacked below), and only leaves the app from the home screen.
+    androidx.compose.ui.backhandler.BackHandler(
+        enabled = showLogin || services.feedbackOpen || services.profileMenuOpen || services.openPage != null || services.openProject != null || services.openProfile != null || services.builder != null,
+    ) {
+        when {
+            services.openPage != null -> services.openPage = null
+            services.feedbackOpen -> services.feedbackOpen = false
+            services.profileMenuOpen -> services.profileMenuOpen = false
+            services.openProject != null -> services.openProject = null
+            services.openProfile != null -> services.openProfile = null
+            services.builder != null -> services.closeBuilder()
+            showLogin -> showLogin = false
+        }
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(WsTheme.colors.page)) {
         // Developer setting "Force layout": the phone or the desktop design whatever the window's shape.
@@ -206,7 +222,8 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
 /**
  * A full-screen page stacked over the home screens must own every touch inside it; without a pointer handler Compose
  * lets empty areas fall through to whatever is drawn underneath (taps on a project's image opened the card behind it).
- * Children handle events first, so this only takes what they leave.
+ * It must NOT consume: Compose's drag and tap detection cancel when an ancestor consumed the change, which made
+ * slow scrolls and taps inside these pages unreliable. A pointerInput node alone is enough to be the hit target.
  */
 internal fun androidx.compose.ui.Modifier.blockInput(): androidx.compose.ui.Modifier =
-    pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }
+    pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }

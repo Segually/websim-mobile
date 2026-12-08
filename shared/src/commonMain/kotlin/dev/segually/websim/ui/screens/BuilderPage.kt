@@ -8,9 +8,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.decodeToImageBitmap
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.ui.focus.focusRequester
@@ -108,18 +114,25 @@ fun BuilderPage(info: BuilderInfo, services: AppServices, landscape: Boolean, to
         }
     }
     var tab by remember { mutableStateOf("build") }
+    var refresh by remember { mutableStateOf(0) }
+    var more by remember { mutableStateOf(false) }
     val bg = if (c.dark) Color(0xFF09090B) else Color(0xFFF4F4F5)
     Column(Modifier.fillMaxSize().background(bg).padding(top = topInset, bottom = bottomInset)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (landscape) Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { PreviewPlaceholder(chat, services) }
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { PreviewPlaceholder(chat, services, refresh = refresh) }
                 Box(Modifier.width(400.dp).fillMaxHeight().border(1.dp, if (c.dark) Color(0xFF262626) else Color(0xFFE5E7EB))) { BuilderPanel(chat, services, tab) { tab = it } }
-            } else when (tab) {
-                "preview" -> PreviewPlaceholder(chat, services)
-                "assets" -> AssetsPane(chat, services)
-                "comments" -> BuilderComments(chat, services)
-                "settings" -> ProjectSettingsPane(chat, services, onClose)
-                else -> BuilderPanel(chat, services, tab) { tab = it }
+            } else {
+                // The running preview stays composed (moved out of sight) while another tab shows, so coming back to it doesn't load the project again.
+                PreviewPlaceholder(chat, services, visible = tab == "preview", refresh = refresh)
+                when (tab) {
+                    "preview" -> {}
+                    "assets" -> AssetsPane(chat, services)
+                    "comments" -> BuilderComments(chat, services)
+                    "settings" -> ProjectSettingsPane(chat, services, onClose)
+                    "database" -> ProjectDatabasePane(chat.info.projectId, services.projectCache[chat.info.projectId]?.project?.title, services, onClose = { tab = "build" })
+                    else -> BuilderPanel(chat, services, tab) { tab = it }
+                }
             }
         }
         if (!landscape) Row(Modifier.fillMaxWidth().height(56.dp).border(1.dp, if (c.dark) Color(0xFF262626) else Color(0xFFE5E7EB)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -134,21 +147,38 @@ fun BuilderPage(info: BuilderInfo, services: AppServices, landscape: Boolean, to
             Tab(tab == "assets", { tab = "assets" }) { LucideIcon(Lucide.LayoutGrid, 20.dp, ink) }
             Tab(tab == "comments", { tab = "comments" }) { LucideIcon(Lucide.MessageSquare, 20.dp, ink) }
             Tab(tab == "settings", { tab = "settings" }) { LucideIcon(Lucide.Settings, 20.dp, ink) }
-            Tab(false, {}) { LucideIcon(Lucide.EllipsisVertical, 20.dp, ink) }
+            // The site's "More" menu (its Code, Agents and Notifications entries have no page in the app yet).
+            Box {
+                Tab(more || tab == "database", { more = true }) { LucideIcon(Lucide.EllipsisVertical, 20.dp, ink) }
+                if (more) dev.segually.websim.ui.components.AnchoredPopup(dev.segually.websim.ui.components.MenuSide.End, { more = false }) {
+                    Column(Modifier.popIn().width(180.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF262626) else Color.White).border(1.dp, if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(vertical = 4.dp)) {
+                        @Composable fun Item(label: String, onClick: () -> Unit) = BasicText(label, modifier = Modifier.fillMaxWidth().tapNoRipple(onClick).padding(horizontal = 12.dp, vertical = 10.dp), style = wsText(14f, 20f, 400, c.text))
+                        Item("Database") { more = false; tab = "database" }
+                        Item("Refresh") { more = false; refresh++; tab = "preview" }
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun PreviewPlaceholder(chat: BuilderChat, services: AppServices) {
+private fun PreviewPlaceholder(chat: BuilderChat, services: AppServices, visible: Boolean = true, refresh: Int = 0) {
     val c = WsTheme.colors
     val empty = chat.messages.none { it is ChatMsg.Tool }
     // The build's preview is the project itself, running at the chat's current version: each autosaved revision reloads it.
     val entry = services.projectCache[chat.info.projectId]
     if (!empty && entry?.project != null && services.api.platform.projectRuntime != null) {
-        ProjectPlayer(entry.copy(revision = dev.segually.websim.data.ApiRevision(chat.version, null)), services, Modifier.fillMaxSize(), androidx.compose.ui.layout.ContentScale.Fit)
+        // Out of sight, the player keeps its place and size (the project isn't resized or reloaded) but is moved off-screen; a native browser surface also steps aside.
+        if (!visible) dev.segually.websim.platform.ProjectOverlay.Cover()
+        androidx.compose.runtime.key(refresh) {
+            Box(if (visible) Modifier.fillMaxSize() else Modifier.fillMaxSize().offset(x = 20000.dp)) {
+                ProjectPlayer(entry.copy(revision = dev.segually.websim.data.ApiRevision(chat.version, null)), services, Modifier.fillMaxSize(), androidx.compose.ui.layout.ContentScale.Fit)
+            }
+        }
         return
     }
+    if (!visible) return
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         BasicText(if (empty) "Nothing here yet — ask the agent to build something." else "The live preview isn't available in the app yet.", modifier = Modifier.padding(32.dp), style = wsText(16f, 24f, 400, c.muted).copy(textAlign = TextAlign.Center))
     }
@@ -236,14 +266,40 @@ private fun ChatPane(chat: BuilderChat, services: AppServices) {
     val grey = if (c.dark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
     val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB)
     val list = rememberLazyListState()
-    LaunchedEffect(chat.messages.size, chat.messages.lastOrNull()) { if (chat.messages.isNotEmpty()) list.animateScrollToItem(chat.messages.lastIndex) }
+    // Follows the newest message while the reader is at the bottom; once they drag the chat away from it, it stays where they put it
+    // (a build streams updates for minutes, and snapping back down on each one made the chat impossible to scroll).
+    var follow by remember { mutableStateOf(true) }
+    // True while any finger is down on the chat. Streamed updates must not scroll programmatically in that window: a snap between
+    // touch-down and the drag starting steals the gesture, which is what made slow scrolls fail (observes only, never consumes).
+    var touching by remember { mutableStateOf(false) }
+    LaunchedEffect(list) {
+        list.interactionSource.interactions.collect { i ->
+            when (i) {
+                is androidx.compose.foundation.interaction.DragInteraction.Start -> follow = false
+                is androidx.compose.foundation.interaction.DragInteraction.Stop, is androidx.compose.foundation.interaction.DragInteraction.Cancel -> follow = !list.canScrollForward
+            }
+        }
+    }
+    LaunchedEffect(chat.messages.size, chat.messages.lastOrNull(), chat.busy, touching) {
+        if (follow && !touching && chat.messages.isNotEmpty() && !list.isScrollInProgress) {
+            list.scrollToItem((chat.messages.size + (if (chat.busy) 1 else 0) - 1).coerceAtLeast(0))
+            list.scrollBy(1_000_000f)
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (chat.messages.isEmpty()) Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 BasicText(if (chat.connected) "What do you want to make?" else "Connecting…", style = wsText(18f, 28f, 500, c.titleStrong))
                 if (chat.connected) BasicText("Describe a site, game, or toy — an agent will build it live in the preview panel.", style = wsText(14f, 20f, 400, grey).copy(textAlign = TextAlign.Center))
             }
-            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(Modifier.fillMaxSize().pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                        touching = e.changes.any { it.pressed }
+                    }
+                }
+            }, state = list, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(chat.messages.size) { i ->
                     when (val m = chat.messages[i]) {
                         is ChatMsg.User -> Box(Modifier.fillMaxWidth().padding(start = 40.dp), contentAlignment = Alignment.CenterEnd) {
@@ -317,27 +373,31 @@ private fun ChatComposer(chat: BuilderChat, services: AppServices) {
     val c = WsTheme.colors
     val grey = if (c.dark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
     val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB)
-    var draft by remember { mutableStateOf(services.queuedPrompt) }
+    // The text lives in a TextFieldState (the keyboard's composing text and suggestions are kept as they are while the app reads it).
+    val field = remember { TextFieldState(services.queuedPrompt) }
+    val draft = field.text.toString()
     val files = remember { androidx.compose.runtime.mutableStateListOf<dev.segually.websim.platform.PickedFile>() }
-    lateinit var send: () -> Unit
-    send = {
-        if (draft.isNotBlank() || files.isNotEmpty()) {
-            val text = draft.trim(); val picked = files.toList()
-            chat.send(text, picked) { why -> services.showToast(why); draft = text; files.clear(); files.addAll(picked) }
-            draft = ""; files.clear()
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    fun send() {
+        val typed = field.text.toString()
+        if (typed.isNotBlank() || files.isNotEmpty()) {
+            val text = typed.trim(); val picked = files.toList()
+            chat.send(text, picked) { why -> services.showToast(why); field.setTextAndPlaceCursorAtEnd(text); files.clear(); files.addAll(picked) }
+            field.setTextAndPlaceCursorAtEnd(""); files.clear()
         }
     }
     // Typed into the shell while the session was being created: sent once the socket is up.
     LaunchedEffect(chat.connected, chat.busy) {
-        if (services.queuedPrompt.isNotBlank() && chat.connected && !chat.busy) { draft = services.queuedPrompt; services.queuedPrompt = ""; send() }
+        if (services.queuedPrompt.isNotBlank() && chat.connected && !chat.busy) { field.setTextAndPlaceCursorAtEnd(services.queuedPrompt); services.queuedPrompt = ""; send() }
     }
     Column(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF171717) else Color.White).border(1.dp, line, RoundedCornerShape(12.dp))) {
-        Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp, vertical = 12.dp)) {
+        // Tapping anywhere in the box focuses the field and brings the keyboard back (a focused field whose keyboard was dismissed otherwise stays quiet).
+        Box(Modifier.fillMaxWidth().height(52.dp).tapNoRipple { runCatching { focus.requestFocus() }; keyboard?.show() }.padding(horizontal = 12.dp, vertical = 12.dp)) {
             if (draft.isEmpty()) BasicText(if (chat.messages.any { it is ChatMsg.Tool }) "What would you like to change?" else "What would you like to build?", style = wsText(16f, 24f, 400, c.placeholder))
-            val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-            // Focused on arrival, so what the user was typing in the shell carries on without a click.
-            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-            BasicTextField(draft, { draft = it }, textStyle = wsText(16f, 24f, 400, c.text), cursorBrush = SolidColor(c.text), modifier = Modifier.fillMaxSize().focusRequester(focus).enterToSubmit { send() })
+            // Focused once, when the builder opens, so what was being typed in the shell carries on; switching tabs later doesn't take the focus back.
+            LaunchedEffect(chat) { if (!chat.composerFocused) { chat.composerFocused = true; runCatching { focus.requestFocus() } } }
+            BasicTextField(field, textStyle = wsText(16f, 24f, 400, c.text), cursorBrush = SolidColor(c.text), lineLimits = TextFieldLineLimits.MultiLine(), modifier = Modifier.fillMaxSize().focusRequester(focus).enterToSubmit { send() })
         }
         if (files.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             files.forEachIndexed { i, f ->

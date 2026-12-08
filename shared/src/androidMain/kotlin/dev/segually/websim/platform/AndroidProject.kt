@@ -48,6 +48,18 @@ class AndroidProjectRuntime(private val context: Context) : ProjectRuntime {
                     builtInZoomControls = false
                     setSupportZoom(false)
                 }
+                // The project owns every touch that starts on it. Inside a scrolling page, Compose's scroll container otherwise takes the
+                // gesture over once it moves (the WebView gets a cancel and stops responding), and the WebView's own scroll would be
+                // passed on to that container instead of used by the project.
+                wv.isNestedScrollingEnabled = false
+                wv.overScrollMode = android.view.View.OVER_SCROLL_NEVER
+                wv.setOnTouchListener { v, e ->
+                    when (e.actionMasked) {
+                        android.view.MotionEvent.ACTION_DOWN -> v.parent?.requestDisallowInterceptTouchEvent(true)
+                        android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> v.parent?.requestDisallowInterceptTouchEvent(false)
+                    }
+                    false
+                }
                 android.webkit.CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(wv, true) }
                 fun empty(status: Int) = WebResourceResponse("text/plain", "utf-8", status, if (status == 204) "No Content" else "Forbidden", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(ByteArray(0)))
                 wv.webViewClient = object : WebViewClient() {
