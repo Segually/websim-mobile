@@ -228,10 +228,25 @@ class AuthManager(
             }
             return ApiResponse(r.status.value, r.bodyAsText())
         }
-        val first = once(accessToken())
+        val label = "${method.value} $path"
+        // Anomaly checks (developer setting): only what a healthy API wouldn't do; 404/403 are normal answers the screens handle.
+        suspend fun checked(token: String?): ApiResponse {
+            val start = kotlin.time.TimeSource.Monotonic.markNow()
+            val r = try { once(token) } catch (e: CancellationException) { throw e } catch (e: Throwable) {
+                dev.segually.websim.data.Anomalies.report("api", "$label failed before an answer: ${e::class.simpleName}: ${e.message}")
+                throw e
+            }
+            val ms = start.elapsedNow().inWholeMilliseconds
+            if (ms > SLOW_API_MS) dev.segually.websim.data.Anomalies.report("api", "slow: $label took ${ms}ms")
+            if (r.status >= 500) dev.segually.websim.data.Anomalies.report("api", "server error ${r.status}: $label")
+            else if (r.status == 429) dev.segually.websim.data.Anomalies.report("api", "rate limited (429): $label")
+            else if (r.ok && r.body.isNotEmpty() && r.body.trimStart().startsWith("<")) dev.segually.websim.data.Anomalies.report("api", "HTML instead of JSON (${r.status}): $label")
+            return r
+        }
+        val first = checked(accessToken())
         if (first.status != 401 || session == null) return first
         refresh(force = true)
-        return once(session?.accessToken)
+        return checked(session?.accessToken).also { if (it.status == 401) dev.segually.websim.data.Anomalies.report("api", "still 401 after a token refresh: $label") }
     }
 
     /** Raw-body POST (the builder's `inbox-attachments`: the bytes are the body, the file name rides in a header). */
@@ -487,7 +502,7 @@ class AuthManager(
 
     private fun publishSignedIn(s: Session, username: String?) {
         val prev = (_state.value as? AuthState.SignedIn)?.user?.takeIf { it.id == s.userId }
-        _state.value = AuthState.SignedIn(AuthUser(s.userId, username, s.email, prev?.avatarUrl))
+        _state.value = AuthState.SignedIn(AuthUser(s.userId, username, s.email, prev?.avatarUrl, prev?.isAdmin ?: false))
     }
 
     private suspend fun loadProfile() {
@@ -502,7 +517,7 @@ class AuthManager(
         if (!response.status.isSuccess()) return
         val user = runCatching { json.decodeFromString<ProfileResponse>(response.bodyAsText()).user }.getOrNull() ?: return
         val s = session ?: return
-        _state.value = AuthState.SignedIn(AuthUser(user.id.ifEmpty { s.userId }, user.username, s.email, user.avatarUrl))
+        _state.value = AuthState.SignedIn(AuthUser(user.id.ifEmpty { s.userId }, user.username, s.email, user.avatarUrl, user.isAdmin == true))
     }
 
     /** Downloads a profile image (https only, size-capped). No credentials are attached. */
@@ -529,6 +544,8 @@ class AuthManager(
     }
 
     companion object {
+        /** A request slower than this is reported as an anomaly (developer setting). */
+        const val SLOW_API_MS = 4000L
         private const val TIKTOK_CONNECT_PATH = "/auth/connect/tiktok"
         fun defaultHttpClient() = HttpClient {
             expectSuccess = false

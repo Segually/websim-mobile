@@ -51,6 +51,9 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
         if (e?.project != null) openProject = e else showToast("This project is unavailable")
     }
 
+    /** Whether the signed-in account is site staff (`is_admin`); the Developer page reports it. */
+    var isAdmin by mutableStateOf(false)
+
     /** The signed-in user's username (set from the account), to tell own projects (Edit) from others (Remix). */
     var me by mutableStateOf<String?>(null)
 

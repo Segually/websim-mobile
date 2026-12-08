@@ -116,9 +116,13 @@ internal fun ProjectPlayer(entry: ProjectEntry, services: AppServices, modifier:
     LaunchedEffect(spec, version, hostReady) {
         if (hostReady && version != applied) { applied = version; control.reload(version) }
     }
+    val inset = dev.segually.websim.data.DevSettings.inset
+    LaunchedEffect(hostReady, inset) { if (hostReady) control.setInset(inset) }
     // A placeholder fills the frame until the project's page reports it has loaded (the embedded browser behind it starts blank); a project that never reports isn't hidden forever.
     var gaveUp by remember(p.id) { mutableStateOf(false) }
-    LaunchedEffect(p.id) { delay(20_000); gaveUp = true }
+    LaunchedEffect(p.id) { delay(20_000); gaveUp = true; if (!hostReady) dev.segually.websim.data.Anomalies.report("project", "${p.id} never reported ready after 20s") }
+    val openedAt = remember(p.id) { kotlin.time.TimeSource.Monotonic.markNow() }
+    LaunchedEffect(hostReady) { if (hostReady) openedAt.elapsedNow().inWholeMilliseconds.let { if (it > 8000 && !gaveUp) dev.segually.websim.data.Anomalies.report("project", "${p.id} took ${it}ms to load") } }
     val showShell = !hostReady && !gaveUp
     if (showShell) dev.segually.websim.platform.ProjectOverlay.Cover()
     Box(modifier) {

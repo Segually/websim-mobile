@@ -73,6 +73,16 @@ private class DesktopSessionStore(private val file: File) : SessionStore {
     override fun savePkceVerifier(verifier: String?) { if (verifier == null) verifierFile.delete() else write(verifierFile, verifier) }
 }
 
+/** Non-secret settings (the developer settings) as a properties file beside the session file. */
+private class FilePreferences(private val file: File) : dev.segually.websim.platform.Preferences {
+    private val props = java.util.Properties().also { p -> runCatching { if (file.exists()) file.inputStream().use { p.load(it) } } }
+    @Synchronized override fun get(key: String): String? = props.getProperty(key)
+    @Synchronized override fun put(key: String, value: String) {
+        props.setProperty(key, value)
+        runCatching { file.parentFile.mkdirs(); file.outputStream().use { props.store(it, "websim-mobile") } }
+    }
+}
+
 /** Closing the window hides it to the tray and keeps the notification socket running; stored as a flag file beside the session. */
 private class DesktopBackground : BackgroundNotifications {
     private val flag = File(System.getenv("WEBSIM_SESSION_FILE")?.let { File(it).parentFile?.path } ?: "${System.getProperty("user.home")}/.config/websim-mobile", "tray-off")
@@ -102,6 +112,10 @@ private class DesktopPlatform(override val background: DesktopBackground, overri
     override fun randomBytes(size: Int): ByteArray = ByteArray(size).also(random::nextBytes)
     override fun sha256(input: ByteArray): ByteArray = MessageDigest.getInstance("SHA-256").digest(input)
 
+    override val preferences: dev.segually.websim.platform.Preferences = FilePreferences(
+        File(File(System.getenv("WEBSIM_SESSION_FILE") ?: "${System.getProperty("user.home")}/.config/websim-mobile/session.json").parentFile, "preferences.properties"),
+    )
+    override val devTools: dev.segually.websim.platform.ProjectDevTools = DesktopDevTools
     override val blobCache: dev.segually.websim.platform.BlobCache = FileBlobCache(File(System.getenv("XDG_CACHE_HOME") ?: "${System.getProperty("user.home")}/.cache", "websim-mobile/images"))
     override val videoSurface: dev.segually.websim.platform.VideoSurface = DesktopVideoSurface
     override val projectRuntime: dev.segually.websim.platform.ProjectRuntime = DesktopProjectRuntime

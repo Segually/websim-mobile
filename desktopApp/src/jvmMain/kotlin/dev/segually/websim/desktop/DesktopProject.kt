@@ -54,6 +54,30 @@ private class FixedResource(private val status: Int, private val mime: String, p
     override fun cancel() {}
 }
 
+/** Chromium's DevTools for the project browsers (the "CEF dev tools" developer setting). */
+object DesktopDevTools : dev.segually.websim.platform.ProjectDevTools {
+    internal val live = java.util.concurrent.CopyOnWriteArrayList<CefBrowser>()
+    private const val CMD_INSPECT = 26500 // MENU_ID_USER_FIRST
+
+    override fun open(): Boolean { val b = live.lastOrNull() ?: return false; open(b); return true }
+
+    /** Chromium opens its own DevTools window for the browser. */
+    fun open(browser: CefBrowser) = SwingUtilities.invokeLater { browser.openDevTools() }
+
+    /** Adds "Inspect" to the project's right-click menu while the setting is on. */
+    fun menuHandler() = object : org.cef.handler.CefContextMenuHandlerAdapter() {
+        override fun onBeforeContextMenu(b: CefBrowser?, f: CefFrame?, params: org.cef.callback.CefContextMenuParams?, model: org.cef.callback.CefMenuModel?) {
+            if (dev.segually.websim.data.DevSettings.cefDevTools) { model?.addSeparator(); model?.addItem(CMD_INSPECT, "Inspect") }
+        }
+        override fun onContextMenuCommand(b: CefBrowser?, f: CefFrame?, params: org.cef.callback.CefContextMenuParams?, commandId: Int, eventFlags: Int): Boolean {
+            if (commandId != CMD_INSPECT || b == null) return false
+            open(b); return true
+        }
+    }
+
+    internal fun closeFor(browser: CefBrowser) = SwingUtilities.invokeLater { runCatching { browser.closeDevTools() } }
+}
+
 /** Projects in Chromium (JCEF): the app's host page (see [ProjectRuntimeHost]) in a Swing component inside Compose. */
 object DesktopProjectRuntime : ProjectRuntime {
     @Composable
@@ -121,8 +145,10 @@ object DesktopProjectRuntime : ProjectRuntime {
                     if (System.getenv("WEBSIM_CEF_CONSOLE") == "1") client.addDisplayHandler(object : org.cef.handler.CefDisplayHandlerAdapter() {
                         override fun onConsoleMessage(b: CefBrowser?, level: org.cef.CefSettings.LogSeverity?, message: String?, source: String?, line: Int): Boolean { System.err.println("[project] $message ($source:$line)"); return false }
                     })
+                    client.addContextMenuHandler(DesktopDevTools.menuHandler())
                     val br = client.createBrowser(host, false, false)
                     h.browser = br
+                    DesktopDevTools.live.add(br)
                     control.evaluate = { js -> br.executeJavaScript(js, host, 0) }
                     panel.removeAll()
                     panel.add(br.uiComponent, BorderLayout.CENTER)
@@ -137,7 +163,7 @@ object DesktopProjectRuntime : ProjectRuntime {
             onDispose {
                 h.closed = true
                 control.evaluate = null
-                SwingUtilities.invokeLater { h.browser?.close(true); h.client?.dispose() }
+                SwingUtilities.invokeLater { h.browser?.let { DesktopDevTools.live.remove(it); DesktopDevTools.closeFor(it) }; h.browser?.close(true); h.client?.dispose() }
             }
         }
     }

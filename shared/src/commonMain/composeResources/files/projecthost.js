@@ -85,6 +85,9 @@
     return r;
   }
   var stopEvents = null, loginTimer = null;
+  // Developer setting "Inset": the site's `show_inset` gives the project's frame its large rounded corners (`rounded-2xl`).
+  var INSET = false;
+  window.__wsInset = function (on) { INSET = !!on; if (S.iframe) S.iframe.style.borderRadius = INSET ? '16px' : ''; };
   // Show another revision (or the latest, with null) in place: the app's browser stays, only the project's frame is rebuilt.
   window.__wsReload = function (version) {
     CFG.version = version || null;
@@ -117,6 +120,7 @@
     f.id = 'contentWindow'; f.name = 'contentWindow';
     f.setAttribute('allow', ['accelerometer *', 'autoplay *', 'bluetooth *', 'camera *', 'encrypted-media *', 'display-capture *', 'geolocation *', 'gyroscope *', 'magnetometer *', 'microphone *', 'midi *', 'clipboard-read *', 'clipboard-write *', 'serial *', 'xr-spatial-tracking *', 'fullscreen *', 'payment *'].join('; '));
     f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;border:0;overflow:hidden';
+    if (INSET) f.style.borderRadius = '16px';
     f.addEventListener('load', function () { sendReady(); });
     f.src = src;
     S.iframe = f; document.body.appendChild(f);

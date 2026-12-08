@@ -28,7 +28,10 @@ class WebsimApi(private val auth: AuthManager) {
     private suspend inline fun <reified T> get(path: String, query: Map<String, String> = emptyMap()): T {
         val r = auth.api(HttpMethod.Get, path, query)
         if (!r.ok) throw ApiException(r.status, "GET $path failed (${r.status})")
-        return json.decodeFromString<T>(r.body)
+        return try { json.decodeFromString<T>(r.body) } catch (e: kotlinx.serialization.SerializationException) {
+            Anomalies.report("api", "unexpected response shape: GET $path: ${e.message?.lineSequence()?.firstOrNull()}")
+            throw e
+        }
     }
 
     /** `GET /feed/trending` — the home tabs. [next] is the offset. */
@@ -834,6 +837,20 @@ class WebsimApi(private val auth: AuthManager) {
     /** `GET /user/subscription` — the plan behind the profile menu's "Upgrade/Manage Plan (name)". */
     /** `GET /user/usage` — read by the site for the plan shown in Settings and the menu. */
     suspend fun usage(): UsageResponse = get("/user/usage")
+
+    /** `GET /worlds/access` (the site's own check): 2xx = access, 401/403/404 = none, anything else = unknown (null). */
+    suspend fun worldsAccess(): Boolean? {
+        val r = auth.api(HttpMethod.Get, "/worlds/access")
+        return when { r.ok -> true; r.status == 401 || r.status == 403 || r.status == 404 -> false; else -> null }
+    }
+
+    /** The signed-in user's role (`member`, `curator`, `admin`) in each world they belong to (`GET /worlds/list`, `worlds[].my_role`). */
+    suspend fun worldRoles(): List<String> {
+        val r = auth.api(HttpMethod.Get, "/worlds/list")
+        if (!r.ok) return emptyList()
+        val worlds = runCatching { json.parseToJsonElement(r.body).jsonObj["worlds"] as? kotlinx.serialization.json.JsonArray }.getOrNull() ?: return emptyList()
+        return worlds.mapNotNull { (it as? kotlinx.serialization.json.JsonObject)?.get("my_role")?.let { v -> (v as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { p -> p.isString }?.content } }
+    }
 
     suspend fun subscription(): ApiSubscription? = get<SubscriptionResponse>("/user/subscription").subscription
 

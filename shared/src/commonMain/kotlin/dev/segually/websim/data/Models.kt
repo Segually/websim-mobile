@@ -246,7 +246,7 @@ class CommentsChunk(val items: List<ApiComment>, val next: String?)
     /** `usage.plan` is what the site schema names the plan; the subscription objects are the fallback. */
     val plan: String? get() = usage?.plan?.takeIf { it.isNotBlank() } ?: subscription?.productCode ?: giftSubscription?.productCode ?: testSubscription?.productCode
 }
-@Serializable data class UsagePlan(val plan: String = "")
+@Serializable data class UsagePlan(val plan: String = "", val hasPremiumModelAccess: Boolean? = null)
 
 /** `GET /dashboard/creator-earnings` → `{data:{projects,summary}}`. */
 @Serializable data class Earnings(

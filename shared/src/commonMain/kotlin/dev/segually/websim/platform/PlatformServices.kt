@@ -29,6 +29,10 @@ interface PlatformServices {
     val showsBackButton: Boolean get() = true
     /** Bytes the decoded-image cache may hold; 0 keeps the small phone defaults. Desktop sizes it from its heap so scrolling back never re-decodes a photo. */
     val imageCacheBytes: Long get() = 0L
+    /** Small settings that survive restarts (the developer settings); null where there is no place to keep them. */
+    val preferences: Preferences? get() = null
+    /** The embedded browser's own inspector (desktop Chromium); null where the host has none. */
+    val devTools: ProjectDevTools? get() = null
     /** Saves a remote file for the user (Android download manager, desktop save dialog). */
     fun download(url: String, fileName: String) {}
     /** Saves bytes the app built (the project zip) to where the user keeps downloads; returns false where that isn't possible. */
@@ -58,6 +62,18 @@ interface VideoSurface {
 interface BlobCache {
     fun get(key: String): ByteArray?
     fun put(key: String, bytes: ByteArray)
+}
+
+/** Plain key/value storage for non-secret settings. */
+interface Preferences {
+    fun get(key: String): String?
+    fun put(key: String, value: String)
+}
+
+/** Opens the inspector of the embedded browser. */
+interface ProjectDevTools {
+    /** Opens it for the project that is running; false when none is. */
+    fun open(): Boolean
 }
 
 class PickedFile(val name: String, val mime: String, val bytes: ByteArray)

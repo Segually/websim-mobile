@@ -20,7 +20,7 @@ data class Session(
 )
 
 /** Profile from `GET /api/v1/user`. */
-data class AuthUser(val id: String, val username: String?, val email: String?, val avatarUrl: String? = null)
+data class AuthUser(val id: String, val username: String?, val email: String?, val avatarUrl: String? = null, val isAdmin: Boolean = false)
 
 sealed interface AuthState {
     data object Loading : AuthState
@@ -49,6 +49,7 @@ internal data class ProfileUser(
     val id: String = "",
     val username: String? = null,
     @SerialName("avatar_url") val avatarUrl: String? = null,
+    @SerialName("is_admin") val isAdmin: Boolean? = null,
 )
 
 @Serializable

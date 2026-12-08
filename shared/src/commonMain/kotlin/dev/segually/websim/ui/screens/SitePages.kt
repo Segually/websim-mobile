@@ -78,6 +78,7 @@ fun SitePage(page: String, services: AppServices, landscape: Boolean, topInset: 
         "plan" -> PlanPage(services, topInset, bottomInset, onClose)
         "settings" -> SettingsPage(services, topInset, bottomInset, onClose)
         "credits" -> CreditsPanel(services, landscape, topInset, bottomInset, onClose)
+        "developer" -> DeveloperPage(services, topInset, bottomInset, onClose)
     }
 }
 
@@ -436,6 +437,8 @@ private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, o
             BasicText("Apps you've connected to your Websim account, like ChatGPT. They can build and read projects as you until you revoke them.", style = wsText(14f, 20f, 400, grey))
             val list = apps
             BasicText(if (list == null) "…" else if (list.isEmpty()) "No apps are connected to your account." else list.joinToString { it.name ?: "App" }, modifier = Modifier.padding(top = 8.dp), style = wsText(14f, 20f, 400, grey))
+            Section("Developer")
+            BasicText("Developer settings", modifier = Modifier.clip(RoundedCornerShape(4.dp)).tapNoRipple { services.openPage = "developer" }.padding(vertical = 4.dp), style = wsText(14f, 20f, 500, if (c.dark) Color(0xFF60A5FA) else Color(0xFF2563EB)))
             Section("About")
             BasicText("An unofficial, community-built mobile app for websim.com. Open source (GPL-3.0).", style = wsText(14f, 20f, 400, grey))
             val uri = androidx.compose.ui.platform.LocalUriHandler.current

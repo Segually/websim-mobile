@@ -18,6 +18,8 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -32,6 +34,31 @@ data class BuilderInfo(val projectId: String, val version: Int, val wsUrl: Strin
 /** One row of `GET /projects/:id/revisions` (`data[].project_revision` + `data[].site.prompt.text`). */
 data class RevisionRow(val id: String, val version: Int, val draft: Boolean, val screenshot: String?, val prompt: String?, val from: Int? = null)
 
+class TurnCost(val usd: Double, val model: String?, val totalTokens: Long?, val cachedTokens: Long?, val requests: Int?)
+
+/** The site's `fa`: more decimals for small amounts. */
+fun formatUsd(v: Double): String {
+    fun fixed(d: Int): String {
+        var scale = 1L; repeat(d) { scale *= 10 }
+        val n = kotlin.math.round(v * scale).toLong()
+        val whole = n / scale; val frac = (n % scale).toString().padStart(d, '0')
+        return "$$whole.$frac"
+    }
+    return when { v < 0.001 -> fixed(6); v < 0.01 -> fixed(4); v < 1 -> fixed(3); else -> fixed(2) }
+}
+
+/** The site's `Intl.NumberFormat("en-US", {notation: "compact"})` for values from 1000: 12K, 1.5M. */
+fun compactTokens(n: Long): String = when {
+    n < 1000 -> "$n"
+    n < 1_000_000 -> compactUnit(n / 1000.0, "K")
+    n < 1_000_000_000 -> compactUnit(n / 1_000_000.0, "M")
+    else -> compactUnit(n / 1_000_000_000.0, "B")
+}
+private fun compactUnit(v: Double, unit: String): String {
+    val r = kotlin.math.round(v * 10) / 10
+    return (if (r % 1.0 == 0.0) r.toLong().toString() else r.toString()) + unit
+}
+
 sealed interface ChatMsg {
     /** A file sent with a prompt; [image] holds the bytes of images only (the site shows those as 64px thumbnails, other files as name chips). */
     class Attached(val name: String, val image: ByteArray?)
@@ -39,7 +66,8 @@ sealed interface ChatMsg {
     data class Agent(val text: String) : ChatMsg
     data class Thought(val text: String) : ChatMsg
     data class Tool(val id: String, val title: String, val status: String, val detail: String = "") : ChatMsg
-    data class Usage(val credits: Int) : ChatMsg
+    /** What a turn cost: credits (the default summary) and, from `turn_usage`, the provider's USD, tokens and requests (the "builder cost debug" view). */
+    data class Usage(val credits: Int, val cost: TurnCost? = null) : ChatMsg
     data class Notice(val text: String) : ChatMsg
 }
 
@@ -91,6 +119,7 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
     private var reqId = 0
     private var replaying = false
     private var lastCredits = 0
+    private var lastCost: TurnCost? = null
     private val json = Json { ignoreUnknownKeys = true }
 
     fun start() {
@@ -163,11 +192,18 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
             }
             "replay_user" -> o["text"].str()?.let { messages += ChatMsg.User(it) }
             "replay_status" -> replaying = false
-            "turn_usage" -> lastCredits = (o["creditsCharged"] as? JsonPrimitive)?.intOrNull ?: 0
+            "turn_usage" -> {
+                lastCredits = (o["creditsCharged"] as? JsonPrimitive)?.intOrNull ?: 0
+                (o["costUsd"] as? JsonPrimitive)?.doubleOrNull?.let { usd ->
+                    fun n(k: String) = (o[k] as? JsonPrimitive)?.longOrNull
+                    lastCost = TurnCost(usd, o["model"].str(), n("totalTokens"), n("cachedInputTokens"), n("requestCount")?.toInt())
+                }
+            }
             "turn_end" -> {
                 busy = false
-                if (lastCredits > 0) messages += ChatMsg.Usage(lastCredits)
-                lastCredits = 0
+                // With the "builder cost debug" setting the cost row shows even when no credits were charged, as on the site.
+                if (lastCredits > 0 || (lastCost != null && DevSettings.builderCostDebug)) messages += ChatMsg.Usage(lastCredits, lastCost)
+                lastCredits = 0; lastCost = null
             }
             "set_model_status" -> if (o["id"].str() == modelReq) {
                 if (o["phase"].str() == null || o["phase"].str() == "done") { o["modelId"].str()?.let { model = it }; modelReq = null }

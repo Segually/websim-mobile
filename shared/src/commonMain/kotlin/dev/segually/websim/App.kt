@@ -62,6 +62,18 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
     var showLogin by remember { mutableStateOf(startWithLogin) }
 
     val signedIn = state as? AuthState.SignedIn
+    dev.segually.websim.data.DevSettings.attach(auth.platform.preferences)
+    // Developer setting "Anomalies": a main thread that can't keep a 250 ms timer on time is a stalled UI.
+    val watchStalls = dev.segually.websim.data.DevSettings.anomalies
+    LaunchedEffect(watchStalls) {
+        if (!watchStalls) return@LaunchedEffect
+        while (true) {
+            val t = kotlin.time.TimeSource.Monotonic.markNow()
+            kotlinx.coroutines.delay(250)
+            val late = t.elapsedNow().inWholeMilliseconds - 250
+            if (late > 700) dev.segually.websim.data.Anomalies.report("ui", "UI stalled for ~${late}ms (the main thread was blocked)")
+        }
+    }
     val services = remember(auth) { AppServices(WebsimApi(auth), ImageLoader(auth)) }
     LaunchedEffect(services) { dev.segually.websim.data.Prefetch.projects = services.images::prefetchProjects }
     LaunchedEffect(signedIn?.user?.id) { services.userId = signedIn?.user?.id; if (signedIn != null) services.warmUp() }
@@ -80,11 +92,12 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
     val avatar = rememberAvatar(signedIn?.user?.avatarUrl) { url ->
         auth.fetchImage(url)?.let { bytes -> runCatching { bytes.decodeToImageBitmap() }.getOrNull() }
     }
-    androidx.compose.runtime.SideEffect { services.me = signedIn?.user?.username }
+    androidx.compose.runtime.SideEffect { services.me = signedIn?.user?.username; services.isAdmin = signedIn?.user?.isAdmin == true }
     val account = signedIn?.let { AccountUi(it.user.username ?: it.user.email ?: "", avatar) { dev.segually.websim.data.FeedCache.clear(); auth.signOut() } }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(WsTheme.colors.page)) {
-        val landscape = maxWidth > maxHeight
+        // Developer setting "Force layout": the phone or the desktop design whatever the window's shape.
+        val landscape = when (dev.segually.websim.data.DevSettings.layout) { "phone" -> false; "desktop" -> true; else -> maxWidth > maxHeight }
         // Layers stack home < builder < profile < project < page. A lower layer's native video panels would draw through the layers above, so they stand down.
         val hasBuilder = services.builder != null; val hasProfile = services.openProfile != null; val hasProject = services.openProject != null; val hasPage = services.openPage != null
         androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.screens.LocalVideoCovered provides (hasBuilder || hasProfile || hasProject || hasPage)) {

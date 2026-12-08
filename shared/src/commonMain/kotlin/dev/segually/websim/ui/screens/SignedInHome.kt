@@ -150,13 +150,7 @@ fun SignedInDesktop(
         else -> 350.dp
     }
 
-    Box(Modifier.fillMaxSize().background(c.page)) {
-        Row(Modifier.fillMaxSize()) {
-            androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.components.LocalHoverFrozen provides listState.isScrollInProgress) {
-            // Re-created once when the first page lands: a list first measured empty (e.g. just after the layout switched from the phone one) kept showing nothing until the window was resized.
-            androidx.compose.runtime.key(gridRows.isEmpty()) {
-            LazyColumn(Modifier.weight(1f).fillMaxHeight().padding(start = startInset, top = topInset), state = listState) {
-                item { Column(Modifier.fillMaxWidth()) {
+    @Composable fun FeedHeader() { Column(Modifier.fillMaxWidth()) {
                     Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.TopCenter) {
                         Column(Modifier.widthIn(max = 1280.dp).fillMaxWidth()) {
                             // Header
@@ -199,6 +193,17 @@ fun SignedInDesktop(
                         }
                     }
                 } }
+    val swipe = dev.segually.websim.data.DevSettings.feedStyle == "swipe" && tab == 0 && !home.searching
+    Box(Modifier.fillMaxSize().background(c.page)) {
+        Row(Modifier.fillMaxSize()) {
+            androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.components.LocalHoverFrozen provides listState.isScrollInProgress) {
+            // Re-created once when the first page lands: a list first measured empty (e.g. just after the layout switched from the phone one) kept showing nothing until the window was resized.
+            androidx.compose.runtime.key(gridRows.isEmpty()) {
+            if (swipe) Column(Modifier.weight(1f).fillMaxHeight().padding(start = startInset, top = topInset)) {
+                FeedHeader()
+                SwipeFeed(home.feed, services, Modifier.weight(1f).fillMaxWidth())
+            } else LazyColumn(Modifier.weight(1f).fillMaxHeight().padding(start = startInset, top = topInset), state = listState) {
+                item { FeedHeader() }
                 if (tab == 1) feedPostItems(posts, services, mobile = false, account = account, sidePad = maxOf(16.dp, (mainWidth - startInset - 744.dp) / 2))
                 else items(gridRows, key = { row -> row.first().project!!.id }) { row ->
                     Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp), contentAlignment = Alignment.TopCenter) {
@@ -299,16 +304,7 @@ fun SignedInMobile(
     LoadMoreOnEnd(listState, home.feed)
     LoadMorePostsOnEnd(listState, posts, enabled = tab == 1)
 
-    Box(Modifier.fillMaxSize().background(c.page)) {
-        Column(Modifier.fillMaxSize()) {
-            if (mobileTab != null) Box(Modifier.weight(1f).fillMaxWidth().padding(top = topInset)) {
-                when (mobileTab) {
-                    PanelKind.Notifications -> NotificationsPanel(services, onClose = { open(null) }, mobile = true)
-                    PanelKind.Projects -> ProjectsPanel(services, mobile = true)
-                    else -> {}
-                }
-            } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
-                item {
+    @Composable fun MobileHeader() {
                     Column(Modifier.fillMaxWidth().background(c.header).padding(top = topInset)) {
                         if (searchOpen) {
                             MobileSearchBar(home.query, home::typed, onCancel = { searchOpen = false; home.typed("") })
@@ -327,12 +323,27 @@ fun SignedInMobile(
                         Box(Modifier.fillMaxWidth().height(1.dp).background(c.divider))
                     }
                 }
-                if (tab == 1) feedPostItems(posts, services, mobile = true, account = account, sidePad = 8.dp)
-                else item {
+    @Composable fun MobileChips() {
                     Row(Modifier.padding(top = 8.dp, bottom = 12.dp).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FeedChips.forEachIndexed { i, ch -> if (i == FeedTab.Top.ordinal) dev.segually.websim.ui.components.TopChip(!home.searching && i == home.tab, home.range) { home.selectTop(it) } else FilterChip(ch, selected = !home.searching && i == home.tab, live = i == FeedTab.Multiplayer.ordinal) { home.selectTab(i) } }
                     }
                 }
+    val swipe = dev.segually.websim.data.DevSettings.feedStyle == "swipe" && tab == 0 && !home.searching
+    Box(Modifier.fillMaxSize().background(c.page)) {
+        Column(Modifier.fillMaxSize()) {
+            if (mobileTab != null) Box(Modifier.weight(1f).fillMaxWidth().padding(top = topInset)) {
+                when (mobileTab) {
+                    PanelKind.Notifications -> NotificationsPanel(services, onClose = { open(null) }, mobile = true)
+                    PanelKind.Projects -> ProjectsPanel(services, mobile = true)
+                    else -> {}
+                }
+            } else if (swipe) Column(Modifier.weight(1f).fillMaxWidth()) {
+                MobileHeader(); MobileChips()
+                SwipeFeed(home.feed, services, Modifier.weight(1f).fillMaxWidth())
+            } else LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
+                item { MobileHeader() }
+                if (tab == 1) feedPostItems(posts, services, mobile = true, account = account, sidePad = 8.dp)
+                else item { MobileChips() }
                 if (tab == 0) items(home.feed.items.chunked(2), key = { row -> row.first().project!!.id }) { row ->
                     Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         row.forEach { e ->
@@ -418,7 +429,8 @@ private fun MobileSearchBar(value: String, onChange: (String) -> Unit, onCancel:
 fun ProfileOverlay(services: AppServices, account: AccountUi, mobile: Boolean, endInset: Dp, bottomInset: Dp) {
     val railWidth = 60.dp
     // in portrait the menu sits over the embedded project, which paints above Compose
-    dev.segually.websim.platform.ProjectOverlay.Cover(mobile && services.profileMenuOpen)
+    // On desktop the menu opens over the page only when the swipe feed has a project running there.
+    dev.segually.websim.platform.ProjectOverlay.Cover(services.profileMenuOpen && (mobile || dev.segually.websim.data.DevSettings.feedStyle == "swipe"))
     androidx.compose.animation.AnimatedVisibility(services.profileMenuOpen, Modifier.fillMaxSize(), enter = androidx.compose.animation.fadeIn(tween(150)) + androidx.compose.animation.scaleIn(tween(150, easing = dev.segually.websim.ui.components.SiteEase), initialScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)), exit = androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.scaleOut(tween(120), targetScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f))) {
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().tapNoRipple { services.profileMenuOpen = false })

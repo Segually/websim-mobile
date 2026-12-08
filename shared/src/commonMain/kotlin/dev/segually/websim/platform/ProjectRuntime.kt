@@ -37,6 +37,8 @@ class ProjectRuntimeControl {
     }
     /** Shows another revision (null: the latest) in the running host, without recreating the browser. */
     fun reload(version: Int?) { evaluate?.invoke("window.__wsReload&&window.__wsReload(${version ?: "null"})") }
+    /** Developer setting "Inset": rounds the project frame corners. */
+    fun setInset(on: Boolean) { evaluate?.invoke("window.__wsInset&&window.__wsInset($on)") }
     fun answerNotifications(answer: String) { evaluate?.invoke("window.__wsNotificationAnswer&&window.__wsNotificationAnswer(${quote(answer)})") }
 }
 

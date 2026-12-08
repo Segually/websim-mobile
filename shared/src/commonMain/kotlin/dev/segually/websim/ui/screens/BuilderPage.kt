@@ -281,7 +281,12 @@ private fun ChatPane(chat: BuilderChat, services: AppServices) {
                                 if (open) BasicText(m.detail, modifier = Modifier.padding(top = 6.dp), style = wsText(11f, 16f, 400, c.text).copy(fontFamily = FontFamily.Monospace))
                             }
                         }
-                        is ChatMsg.Usage -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                        is ChatMsg.Usage -> if (dev.segually.websim.data.DevSettings.builderCostDebug && m.cost != null) {
+                            // Developer setting "builder cost debug" (the site's flag of the same name): provider USD, tokens, cache and requests.
+                            val cost = m.cost
+                            val parts = listOfNotNull(cost.model, cost.totalTokens?.let { "${dev.segually.websim.data.compactTokens(it)} tokens" }, cost.cachedTokens?.takeIf { it > 0 }?.let { "${dev.segually.websim.data.compactTokens(it)} cached" }, cost.requests?.let { "$it request${if (it == 1) "" else "s"}" })
+                            BasicText(dev.segually.websim.data.formatUsd(cost.usd) + " this turn" + if (parts.isEmpty()) "" else " · " + parts.joinToString(" · "), modifier = Modifier.fillMaxWidth(), style = wsText(12f, 16f, 400, grey).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
+                        } else if (m.credits > 0) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                             BasicText("Websim Agent · ${m.credits}", style = wsText(12f, 16f, 400, grey))
                             LucideIcon(WsIcons.Credits, 10.dp, grey)
                             BasicText(" this turn", style = wsText(12f, 16f, 400, grey))
