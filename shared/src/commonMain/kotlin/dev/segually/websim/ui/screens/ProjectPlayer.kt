@@ -108,8 +108,9 @@ internal fun ProjectPlayer(entry: ProjectEntry, services: AppServices, modifier:
     // The browser is created for the version shown first and reused: a later version (History, or the builder's next revision)
     // is handed to the running host, which rebuilds only the project's frame — no new browser, no new host page.
     val spec = remember(p.id, dark, code) {
-        val s = ProjectRunSpec(p.id, version, t, dark, jar, onNative, "")
-        ProjectRunSpec(p.id, version, t, dark, jar, onNative, ProjectRuntimeHost.page(code, s))
+        val nonce = ProjectRuntimeHost.newNonce()
+        val s = ProjectRunSpec(p.id, version, t, dark, jar, onNative, "", nonce)
+        ProjectRunSpec(p.id, version, t, dark, jar, onNative, ProjectRuntimeHost.page(code, s), nonce)
     }
     var applied by remember(spec) { mutableStateOf(version) }
     LaunchedEffect(spec, version, hostReady) {

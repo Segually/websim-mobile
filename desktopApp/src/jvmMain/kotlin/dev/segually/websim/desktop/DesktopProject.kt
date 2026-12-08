@@ -75,11 +75,13 @@ object DesktopProjectRuntime : ProjectRuntime {
                     client.addRequestHandler(object : CefRequestHandlerAdapter() {
                         override fun getResourceRequestHandler(b: CefBrowser?, f: CefFrame?, r: CefRequest?, isNavigation: Boolean, isDownload: Boolean, initiator: String?, disableDefault: BoolRef?): CefResourceRequestHandler? {
                             val url = r?.url ?: return null
-                            if (url != host && !url.startsWith(ProjectRuntimeHost.NATIVE)) return null
+                            if (url != host && !ProjectRuntimeHost.isNative(url)) return null
+                            val top = f == null || f.isMain
                             return object : CefResourceRequestHandlerAdapter() {
                                 override fun getResourceHandler(b: CefBrowser?, f: CefFrame?, r: CefRequest?): CefResourceHandler? {
-                                    if (url == host) return FixedResource(200, "text/html", spec.html.toByteArray())
-                                    ProjectRuntimeHost.parseNative(url)?.let { (verb, json) -> spec.onNative(verb, json) }
+                                    // The host page (it holds the nonce) goes to the top frame only; the project's frame can't fetch it.
+                                    if (url == host) return if (top) FixedResource(200, "text/html", spec.html.toByteArray()) else FixedResource(403, "text/plain", ByteArray(0))
+                                    ProjectRuntimeHost.parseNative(url, spec.nonce)?.let { (verb, json) -> spec.onNative(verb, json) }
                                     return FixedResource(204, "text/plain", ByteArray(0))
                                 }
                             }

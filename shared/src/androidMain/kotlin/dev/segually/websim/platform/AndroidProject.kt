@@ -49,13 +49,15 @@ class AndroidProjectRuntime(private val context: Context) : ProjectRuntime {
                     setSupportZoom(false)
                 }
                 android.webkit.CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(wv, true) }
+                fun empty(status: Int) = WebResourceResponse("text/plain", "utf-8", status, if (status == 204) "No Content" else "Forbidden", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(ByteArray(0)))
                 wv.webViewClient = object : WebViewClient() {
                     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                         val url = request.url.toString()
-                        if (url == ProjectRuntimeHost.HOST_URL) return WebResourceResponse("text/html", "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(spec.html.toByteArray()))
-                        ProjectRuntimeHost.parseNative(url)?.let { (verb, json) ->
-                            spec.onNative(verb, json)
-                            return WebResourceResponse("text/plain", "utf-8", 204, "No Content", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(ByteArray(0)))
+                        // The host page (it holds the nonce) goes to the top frame only; the project's frame can't fetch it.
+                        if (url == ProjectRuntimeHost.HOST_URL) return if (request.isForMainFrame) WebResourceResponse("text/html", "utf-8", 200, "OK", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(spec.html.toByteArray())) else empty(403)
+                        if (ProjectRuntimeHost.isNative(url)) {
+                            ProjectRuntimeHost.parseNative(url, spec.nonce)?.let { (verb, json) -> spec.onNative(verb, json) }
+                            return empty(204)
                         }
                         return null
                     }

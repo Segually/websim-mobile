@@ -24,6 +24,8 @@ class ProjectRunSpec(
     val onNative: (verb: String, json: String) -> Unit,
     /** The host page's HTML (see [ProjectRuntimeHost.page]). */
     val html: String,
+    /** Secret of this page load: only the host page holds it, so only the host page can raise native verbs (not the project's frame). */
+    val nonce: String = "",
 )
 
 /** Lets the app talk back into the host page (the notification sheet's answer, a refreshed token). */
@@ -64,17 +66,24 @@ object ProjectRuntimeHost {
     const val HOST_URL = "https://websim.com/__ws_host"
     const val NATIVE = "https://websim.com/__ws_native/"
 
-    /** `https://websim.com/__ws_native/<verb>?p=<json>` → (verb, json), else null. */
-    fun parseNative(url: String): Pair<String, String>? {
-        if (!url.startsWith(NATIVE)) return null
-        val rest = url.removePrefix(NATIVE)
+    /** A fresh secret for one host page load (random UUIDs: secure random on the JVM and Android). */
+    @OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+    fun newNonce(): String = kotlin.uuid.Uuid.random().toString() + kotlin.uuid.Uuid.random().toString()
+
+    /** Whether [url] is an app-native call at all (right or wrong secret); such a request is never passed on to the network. */
+    fun isNative(url: String) = url.startsWith(NATIVE)
+
+    /** `https://websim.com/__ws_native/<nonce>/<verb>?p=<json>` → (verb, json); null for a wrong or missing nonce. */
+    fun parseNative(url: String, nonce: String): Pair<String, String>? {
+        if (nonce.isEmpty() || !url.startsWith("$NATIVE$nonce/")) return null
+        val rest = url.removePrefix("$NATIVE$nonce/")
         val verb = rest.substringBefore('?')
         val p = rest.substringAfter("p=", "").substringBefore('&').let { runCatching { it.decodeURLQueryComponent() }.getOrDefault("") }
         return verb to p.ifEmpty { "{}" }
     }
 
     fun page(js: String, spec: ProjectRunSpec): String {
-        val cfg = "{\"projectId\":${quote(spec.projectId)},\"cookies\":[${spec.cookies.joinToString(",") { "[${quote(it.first)},${quote(it.second)}]" }}],\"version\":${spec.version ?: "null"},\"token\":${quote(spec.token)},\"dark\":${spec.dark}}"
+        val cfg = "{\"projectId\":${quote(spec.projectId)},\"cookies\":[${spec.cookies.joinToString(",") { "[${quote(it.first)},${quote(it.second)}]" }}],\"version\":${spec.version ?: "null"},\"token\":${quote(spec.token)},\"dark\":${spec.dark},\"nonce\":${quote(spec.nonce)}}"
         return "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
             "<style>html,body{margin:0;height:100%;background:${if (spec.dark) "#171717" else "#f3f4f6"};overflow:hidden}</style></head><body>" +
             "<script>window.__WS=$cfg</script><script>$js</script></body></html>"

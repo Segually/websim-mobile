@@ -30,7 +30,7 @@
 
   // ───────────────────────────── helpers ─────────────────────────────
   function native(verb, obj) {
-    try { fetch(ORIGIN + '/__ws_native/' + verb + '?p=' + encodeURIComponent(JSON.stringify(obj || {})), { cache: 'no-store' }).catch(function () {}); } catch (e) {}
+    try { fetch(ORIGIN + '/__ws_native/' + CFG.nonce + '/' + verb + '?p=' + encodeURIComponent(JSON.stringify(obj || {})), { cache: 'no-store' }).catch(function () {}); } catch (e) {}
   }
   function uuid() { return crypto.randomUUID ? crypto.randomUUID() : ('xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); })); }
   function uuid7() { var t = Date.now().toString(16).padStart(12, '0'); var u = uuid(); return t.slice(0, 8) + '-' + t.slice(8, 12) + '-7' + u.slice(15); }
