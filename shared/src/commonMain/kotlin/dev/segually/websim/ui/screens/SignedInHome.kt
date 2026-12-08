@@ -102,7 +102,9 @@ private fun RailButton(icon: ImageVector, size: Dp = 44.dp, iconSize: Dp = 20.dp
     val ease = tween<Color>(200, easing = androidx.compose.animation.core.CubicBezierEasing(0.4f, 0f, 0.2f, 1f))
     val hoverBg by animateColorAsState(if (hovered && onClick != null) (if (dark) Color(0xFF242424) else Color(0xFFF3F4F6)) else Color.Transparent, ease)
     val ink by animateColorAsState(if (hovered && onClick != null) (if (dark) Color.White.copy(alpha = 0.8f) else Color(0xFF111827)) else s.railIcon, ease)
-    Box(Modifier.size(size).clip(RoundedCornerShape(WsRadius.Default)).hoverable(source).then(if (active) Modifier.background(WsTheme.colors.navActiveBg) else Modifier.background(hoverBg)).then(if (onClick != null) Modifier.tapNoRipple(onClick) else Modifier), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).hoverable(source), contentAlignment = Alignment.Center) {
+        // Clip only the hit/background layer so the badge can overhang the corner.
+        Box(Modifier.matchParentSize().clip(RoundedCornerShape(WsRadius.Default)).then(if (active) Modifier.background(WsTheme.colors.navActiveBg) else Modifier.background(hoverBg)).then(if (onClick != null) Modifier.tapNoRipple(onClick) else Modifier))
         if (content != null) content() else LucideIcon(icon, iconSize, ink)
         badge()
     }
@@ -259,10 +261,8 @@ fun SignedInDesktop(
 @Composable
 private fun NavButton(icon: ImageVector, active: Boolean, onClick: (() -> Unit)? = null, badge: @Composable BoxScope.() -> Unit = {}) {
     val c = WsTheme.colors
-    Box(
-        Modifier.size(56.dp).clip(RoundedCornerShape(WsRadius.Default)).then(if (active) Modifier.background(c.navActiveBg) else Modifier).then(if (onClick != null) Modifier.tapNoRipple(onClick) else Modifier),
-        contentAlignment = Alignment.Center,
-    ) {
+    Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.matchParentSize().clip(RoundedCornerShape(WsRadius.Default)).then(if (active) Modifier.background(c.navActiveBg) else Modifier).then(if (onClick != null) Modifier.tapNoRipple(onClick) else Modifier))
         LucideIcon(icon, 28.dp, if (active) c.navActiveIcon else c.navIcon, strokeWidth = 1.5f)
         badge()
     }

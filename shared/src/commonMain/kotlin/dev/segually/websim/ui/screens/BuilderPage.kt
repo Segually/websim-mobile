@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -126,7 +127,7 @@ fun BuilderPage(info: BuilderInfo, services: AppServices, landscape: Boolean, to
                 val tabBg by androidx.compose.animation.animateColorAsState(if (on) (if (c.dark) Color(0xFF3F3F46) else Color(0xFFD4D4D8)) else Color.Transparent, tween(150, easing = dev.segually.websim.ui.components.SiteEase))
                 Box(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)).background(tabBg).tapNoRipple(onClick), contentAlignment = Alignment.Center) { content() }
             }
-            Tab(false, onClose) { LucideIcon(Lucide.ArrowLeft, 20.dp, ink) }
+            if (services.api.platform.showsBackButton) Tab(false, onClose) { LucideIcon(Lucide.ArrowLeft, 20.dp, ink) }
             Tab(tab == "preview", { tab = "preview" }) { LucideIcon(Lucide.Monitor, 20.dp, ink) }
             Tab(tab == "build" || tab == "history", { tab = "build" }) { LucideIcon(Lucide.Hammer, 20.dp, ink) }
             Tab(tab == "assets", { tab = "assets" }) { LucideIcon(Lucide.LayoutGrid, 20.dp, ink) }
@@ -310,14 +311,19 @@ private fun ChatComposer(chat: BuilderChat, services: AppServices) {
     val c = WsTheme.colors
     val grey = if (c.dark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
     val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB)
-    var draft by remember { mutableStateOf("") }
+    var draft by remember { mutableStateOf(services.queuedPrompt) }
     val files = remember { androidx.compose.runtime.mutableStateListOf<dev.segually.websim.platform.PickedFile>() }
-    val send = {
+    lateinit var send: () -> Unit
+    send = {
         if (draft.isNotBlank() || files.isNotEmpty()) {
             val text = draft.trim(); val picked = files.toList()
             chat.send(text, picked) { why -> services.showToast(why); draft = text; files.clear(); files.addAll(picked) }
             draft = ""; files.clear()
         }
+    }
+    // Typed into the shell while the session was being created: sent once the socket is up.
+    LaunchedEffect(chat.connected, chat.busy) {
+        if (services.queuedPrompt.isNotBlank() && chat.connected && !chat.busy) { draft = services.queuedPrompt; services.queuedPrompt = ""; send() }
     }
     Column(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF171717) else Color.White).border(1.dp, line, RoundedCornerShape(12.dp))) {
         Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp, vertical = 12.dp)) {
@@ -858,4 +864,34 @@ private fun Modifier.checkerboard(dark: Boolean): Modifier = this.drawBehind {
     val grey = if (dark) Color(0xFF4A4A4A) else Color(0xFFE0E0E0)
     val nx = kotlin.math.ceil(size.width / cell).toInt(); val ny = kotlin.math.ceil(size.height / cell).toInt()
     for (i in 0 until nx) for (j in 0 until ny) if ((i + j) % 2 == 1) drawRect(grey, androidx.compose.ui.geometry.Offset(i * cell, j * cell), androidx.compose.ui.geometry.Size(cell, cell))
+}
+
+/** Shown the instant "Create" is pressed, while the session is being made: skeletons, plus a composer whose text is queued. */
+@Composable
+fun BuilderShell(services: AppServices, landscape: Boolean, topInset: Dp, bottomInset: Dp) {
+    val c = WsTheme.colors
+    val bg = if (c.dark) Color(0xFF09090B) else Color(0xFFF4F4F5)
+    val line = if (c.dark) Color(0xFF262626) else Color(0xFFE5E7EB)
+    val bone = if (c.dark) Color(0xFF27272A) else Color(0xFFE4E4E7)
+    @Composable fun Panel(mod: Modifier) {
+        Column(mod) {
+            Column(Modifier.weight(1f).fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.fillMaxWidth(0.7f).height(14.dp).clip(RoundedCornerShape(4.dp)).background(bone))
+                Box(Modifier.fillMaxWidth(0.5f).height(14.dp).clip(RoundedCornerShape(4.dp)).background(bone))
+            }
+            Column(Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF171717) else Color.White).border(1.dp, line, RoundedCornerShape(12.dp))) {
+                Box(Modifier.fillMaxWidth().height(52.dp).padding(12.dp)) {
+                    if (services.queuedPrompt.isEmpty()) BasicText("What would you like to build?", style = wsText(16f, 24f, 400, c.placeholder))
+                    BasicTextField(services.queuedPrompt, { services.queuedPrompt = it }, textStyle = wsText(16f, 24f, 400, c.text), cursorBrush = SolidColor(c.text), modifier = Modifier.fillMaxSize())
+                }
+                Spacer(Modifier.height(36.dp))
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize().background(bg).padding(top = topInset, bottom = bottomInset)) {
+        if (landscape) Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxHeight())
+            Panel(Modifier.width(400.dp).fillMaxHeight().border(1.dp, line))
+        } else Panel(Modifier.fillMaxSize())
+    }
 }

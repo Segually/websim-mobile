@@ -58,6 +58,8 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
     var builder by mutableStateOf<BuilderInfo?>(null)
     var builderStarting by mutableStateOf(false)
         private set
+    /** A prompt typed while the builder session is still being created; the chat sends it as soon as it is connected. */
+    var queuedPrompt by mutableStateOf("")
 
     /** Create a project (no id), edit one (`projectId`) or remix it (`remix`), then open the builder on the result. */
     suspend fun startBuilder(projectId: String? = null, version: Int? = null, remix: Boolean = false) {
@@ -67,7 +69,7 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
             if (projectId != null) launch { prefetchRevisions(projectId) }
             runCatching { api.builderSession(projectId, version, remix) }
                 .onSuccess { if (builder?.wsUrl != it.wsUrl) closeBuilder(); builder = it; openProject = null; openProfile = null }
-                .onFailure { showToast(if (remix) "Couldn't remix this project" else "Couldn't start the builder") }
+                .onFailure { queuedPrompt = ""; showToast(if (remix) "Couldn't remix this project" else "Couldn't start the builder") }
         }
         builderStarting = false
     }

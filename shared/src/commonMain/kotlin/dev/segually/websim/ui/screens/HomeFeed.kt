@@ -76,7 +76,9 @@ fun LoadMoreOnEnd(listState: LazyListState, feed: PagedFeed, lead: Int = 3) {
         snapshotFlow {
             val info = listState.layoutInfo
             // Paired with the item count so a page that lands while the end is still in view (wide windows show many rows) triggers the next one.
-            ((info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - lead) to info.totalItemsCount
-        }.collect { (nearEnd, _) -> if (nearEnd) feed.loadMore() }
+            // `loading` is part of the key: a request ignored while one was in flight (e.g. the cached page showing during its refresh) must be retried once it ends.
+            val near = (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - lead
+            Triple(near && !feed.loading && feed.error == null, info.totalItemsCount, feed.loading)
+        }.collect { (go, _, _) -> if (go) feed.loadMore() }
     }
 }

@@ -243,8 +243,7 @@ internal fun PostCard(first: ApiComment, includedProject: ProjectEntry?, service
                     else ProjectEmbed(project, services, Modifier.padding(top = 6.dp, bottom = 8.dp).tapNoRipple { services.openProject = project })
                 }
                 PostBody(post, services)
-                Reactions(post, services) { e -> scope.launch { thread.toggle(post, e) } }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Reactions(post, services, { e -> scope.launch { thread.toggle(post, e) } }) {
                     Box(Modifier.height(24.dp).tapNoRipple { replying = !replying }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { BasicText("Reply", style = wsText(12f, 16f, 500, if (c.dark) Color(0xFFF1F7FE).copy(alpha = 0.71f) else Color(0xFF000714).copy(alpha = 0.624f))) }
                     if (post.replyCount > 0 && thread.replies[post.id] == null) Row(Modifier.height(24.dp).tapNoRipple { scope.launch { thread.showReplies(post.id) } }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         LucideIcon(Lucide.ChevronDown, 16.dp, (if (c.dark) Color(0xFF9EB1FF) else Color(0xFF002BB7).copy(alpha = 0.773f)))
@@ -368,9 +367,9 @@ private fun PostMedia(url: String, services: AppServices) {
     }
 }
 
-/** Heart and thumbs-down first (always), then the other emoji by count, then the add-reaction button. */
+/** Heart and thumbs-down first (always), then the other emoji by count, then the add-reaction button, then [trailing] (the site keeps Reply and the replies toggle in this same row). */
 @Composable
-internal fun Reactions(post: ApiComment, services: AppServices, onToggle: ((String) -> Unit)? = null) {
+internal fun Reactions(post: ApiComment, services: AppServices, onToggle: ((String) -> Unit)? = null, trailing: @Composable () -> Unit = {}) {
     LaunchedEffect(Unit) { services.loadEmoji() }
     val tone = if (WsTheme.colors.dark) Color(0xFFF1F7FE).copy(alpha = 0.71f) else Color(0xFF000714).copy(alpha = 0.624f)
     val byName = post.reactions.associate { it.emoji.name to it.userIds.size }
@@ -391,6 +390,7 @@ internal fun Reactions(post: ApiComment, services: AppServices, onToggle: ((Stri
             Box(Modifier.size(24.dp).then(if (onToggle != null) Modifier.tapNoRipple { picking = true } else Modifier), contentAlignment = Alignment.Center) { LucideIcon(Lucide.SmilePlus, 16.dp, tone) }
             if (picking && onToggle != null) EmojiPickerPopup(services, { picking = false; onToggle(it) }, { picking = false })
         }
+        trailing()
     }
 }
 

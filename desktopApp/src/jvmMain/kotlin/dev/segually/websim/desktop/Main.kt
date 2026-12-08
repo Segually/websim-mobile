@@ -93,6 +93,7 @@ private val trayDot = object : Painter() {
 
 private class DesktopPlatform(override val background: DesktopBackground, override val browser: ExternalBrowser) : PlatformServices {
     override val canImportSession = true
+    override val showsBackButton = false
     private val random = SecureRandom()
     override val sessionStore: SessionStore = DesktopSessionStore(
         File(System.getenv("WEBSIM_SESSION_FILE") ?: "${System.getProperty("user.home")}/.config/websim-mobile/session.json"),

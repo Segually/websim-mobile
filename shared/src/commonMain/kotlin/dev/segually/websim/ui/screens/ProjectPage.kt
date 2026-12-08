@@ -412,8 +412,7 @@ internal fun CommentRow(comment: ApiComment, thread: CommentThread, services: Ap
             if (!(anyPoll != null && comment.rawContent?.trim() == anyPoll.question.trim())) PostBody(comment, services)
             if (pollCard != null) PollCardView(pollCard, comment, services)
             else if (anyPoll != null) LegacyPollCard(anyPoll, comment, services) { e -> scope.launch { thread.toggle(comment, e) } }
-            Reactions(comment, services) { e -> scope.launch { thread.toggle(comment, e) } }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Reactions(comment, services, { e -> scope.launch { thread.toggle(comment, e) } }) {
                 if (services.userId != null && comment.author != null) Box(Modifier.height(24.dp).tapNoRipple { replying = !replying; if (replying && !nested && comment.replyCount > 0 && comment.id !in thread.expanded) scope.launch { thread.showReplies(comment.id) } }.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) { BasicText("Reply", style = wsText(12f, 16f, 500, tone(WsTheme.colors.dark))) }
                 if (!nested && comment.replyCount > 0) Row(Modifier.height(24.dp).tapNoRipple { scope.launch { thread.showReplies(comment.id) } }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     val open = comment.id in thread.expanded
@@ -455,7 +454,7 @@ private fun MobileProject(entry: ProjectEntry, services: AppServices, like: Like
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth().padding(top = topInset)) {
                 ProjectPlayer(entry, services, Modifier.fillMaxSize().clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp)), ContentScale.Fit)
-                Box(Modifier.align(Alignment.TopStart).padding(8.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).tapNoRipple(onClose), contentAlignment = Alignment.Center) {
+                if (services.api.platform.showsBackButton) Box(Modifier.align(Alignment.TopStart).padding(8.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).tapNoRipple(onClose), contentAlignment = Alignment.Center) {
                     LucideIcon(Lucide.ArrowLeft, 18.dp, ink)
                 }
             }

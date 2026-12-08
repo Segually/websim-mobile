@@ -5,6 +5,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -90,6 +93,9 @@ private class ProfileState(val services: AppServices, val username: String, scop
     var user by mutableStateOf<ApiUser?>(null)
     var stats by mutableStateOf(UserStats())
     var failed by mutableStateOf(false)
+    /** The user's profile project (what the site runs in the desktop main area); [profileChecked] flips once the lookup has answered. */
+    var profileProject by mutableStateOf<ProjectEntry?>(null)
+    var profileChecked by mutableStateOf(false)
     var following by mutableStateOf<Boolean?>(null)
     var busy by mutableStateOf(false)
     /** "followers" / "following" while that list is open. */
@@ -111,6 +117,8 @@ private class ProfileState(val services: AppServices, val username: String, scop
         if (me != null && me != u.id) runCatching { services.api.followingIds(me) }.onSuccess { following = u.id in it }
         if (me != null && me != u.id) runCatching { services.api.blockedIds(me) }.onSuccess { blocked = u.id in it }
         projects.loadMore()
+        profileProject = runCatching { services.api.profileProject(username) }.getOrNull()
+        profileChecked = true
     }
 
     suspend fun morePosts() {
@@ -202,11 +210,23 @@ fun ProfilePage(username: String, services: AppServices, landscape: Boolean, top
     if (landscape) {
         Row(Modifier.fillMaxSize().background(if (c.dark) Color(0xFF111111) else Color(0xFFF3F4F6)).padding(top = topInset)) {
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                val hero = state.projects.items.firstOrNull()
-                if (hero != null) {
-                    PlayerThumb(hero, services, Modifier.widthIn(max = 784.dp).fillMaxWidth().aspectRatio(4 / 3f), ContentScale.Fit)
+                val pp = state.profileProject
+                if (pp != null) {
+                    ProjectPlayer(pp, services, Modifier.fillMaxSize(), ContentScale.Fit)
+                } else if (state.profileChecked) {
+                    // Site: "No profile project set", then "Projects by @name" with the user's projects as 312px cards.
+                    val muted = if (c.dark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 170.dp, end = 24.dp, top = 48.dp, bottom = 24.dp)) {
+                        BasicText("No profile project set", modifier = Modifier.fillMaxWidth().padding(end = 146.dp), style = wsText(14f, 20f, 400, muted).copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center))
+                        Spacer(Modifier.height(32.dp))
+                        BasicText("Projects by @${state.user?.username ?: state.username}", style = wsText(14f, 20f, 400, muted))
+                        Spacer(Modifier.height(16.dp))
+                        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            state.projects.items.forEach { e -> Box(Modifier.width(312.dp)) { ProfileProjectCard(e, services) } }
+                        }
+                    }
                 }
-                Box(Modifier.align(Alignment.TopStart).padding(12.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).tapNoRipple(onClose), contentAlignment = Alignment.Center) {
+                if (services.api.platform.showsBackButton) Box(Modifier.align(Alignment.TopStart).padding(12.dp).size(36.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)).tapNoRipple(onClose), contentAlignment = Alignment.Center) {
                     LucideIcon(Lucide.ArrowLeft, 18.dp, Color.White)
                 }
             }
@@ -215,7 +235,7 @@ fun ProfilePage(username: String, services: AppServices, landscape: Boolean, top
         }
     } else {
         Column(Modifier.fillMaxSize().background(if (c.dark) Color(0xFF171717) else Color(0xFFF4F4F5)).padding(top = topInset)) {
-            Row(Modifier.fillMaxWidth().height(34.dp).background(bg).padding(horizontal = 8.dp).padding(top = 4.dp), verticalAlignment = Alignment.Top) {
+            if (services.api.platform.showsBackButton) Row(Modifier.fillMaxWidth().height(34.dp).background(bg).padding(horizontal = 8.dp).padding(top = 4.dp), verticalAlignment = Alignment.Top) {
                 Row(Modifier.height(30.dp).tapNoRipple(onClose), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) { LucideIcon(Lucide.ArrowLeft, 18.dp, if (c.dark) Color(0xFF9CA3AF) else Color(0xFF6B7280)) }
                     BasicText("Back", modifier = Modifier.padding(start = 4.dp), style = wsText(14f, 20f, 500, if (c.dark) Color(0xFFD1D5DB) else Color(0xFF374151)))

@@ -131,6 +131,11 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
 
         }
 
+        if (services.builder == null && services.builderStarting) {
+            Box(Modifier.fillMaxSize().padding(end = if (landscape && state is AuthState.SignedIn) 60.dp else 0.dp).blockInput()) {
+                dev.segually.websim.ui.screens.BuilderShell(services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding())
+            }
+        }
         services.builder?.let { info ->
             Box(Modifier.fillMaxSize().padding(end = if (landscape && state is AuthState.SignedIn) 60.dp else 0.dp).blockInput()) {
                 androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.screens.LocalVideoCovered provides (hasProfile || hasProject || hasPage)) {

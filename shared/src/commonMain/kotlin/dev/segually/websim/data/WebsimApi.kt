@@ -132,6 +132,9 @@ class WebsimApi(private val auth: AuthManager) {
 
     /** `GET /projects/:id` — one project (the /v2 path is not under /api/v1: it answers 403 there). */
     suspend fun project(id: String): ProjectEntry = get("/projects/$id")
+    /** `GET /users/:user/profile-project`: the project the site runs as a profile's main area (same shape as `/projects/:id`); null when none is set (404). */
+    suspend fun profileProject(username: String): ProjectEntry? =
+        try { get<ProjectEntry>("/users/${username.encodeURLPathPart()}/profile-project") } catch (e: ApiException) { if (e.status == 404) null else throw e }
     suspend fun projectBySlug(username: String, slug: String): ProjectEntry = get("/users/$username/slugs/$slug")
     /** The signed-in user's access token (refreshed first when it is about to expire); null when signed out. */
     suspend fun accessToken(): String? = auth.accessToken()

@@ -25,6 +25,8 @@ interface PlatformServices {
     val projectRuntime: ProjectRuntime? get() = null
     /** Persistent, size-bounded byte store for downloaded images (the app's cache folder); null where there is none. */
     val blobCache: BlobCache? get() = null
+    /** Whether pages show a Back button; the desktop host never does (it navigates from its rail). */
+    val showsBackButton: Boolean get() = true
     /** Saves a remote file for the user (Android download manager, desktop save dialog). */
     fun download(url: String, fileName: String) {}
     /** Saves bytes the app built (the project zip) to where the user keeps downloads; returns false where that isn't possible. */
