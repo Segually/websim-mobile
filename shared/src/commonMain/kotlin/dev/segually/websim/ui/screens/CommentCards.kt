@@ -1,5 +1,6 @@
 package dev.segually.websim.ui.screens
 
+import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -143,7 +144,7 @@ internal fun PollCardView(poll: PollCard, comment: ApiComment, services: AppServ
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 labels.forEachIndexed { i, label ->
                     val n = counts?.getOrNull(i) ?: 0
-                    val pct = if (total > 0) Math.round(n * 100f / total) else 0
+                    val pct = if (total > 0) (n * 100f / total).roundToInt() else 0
                     val win = counts != null && total > 0 && n == top
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.weight(2f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -168,7 +169,7 @@ internal fun PollCardView(poll: PollCard, comment: ApiComment, services: AppServ
                 labels.forEachIndexed { i, label ->
                     val sel = mine == i
                     val n = counts?.getOrNull(i) ?: 0
-                    val pct = if (total > 0) Math.round(n * 100f / total) else 0
+                    val pct = if (total > 0) (n * 100f / total).roundToInt() else 0
                     val shape = RoundedCornerShape(8.dp)
                     Box(
                         Modifier.fillMaxWidth().heightIn(min = 38.dp).clip(shape).border(1.dp, if (sel) (if (dark) Color(0xFF60A5FA) else Color(0xFF3B82F6)) else line, shape)
@@ -242,7 +243,7 @@ internal fun LegacyPollCard(poll: PollCard, comment: ApiComment, services: AppSe
             poll.options.forEachIndexed { i, label ->
                 val name = names[i]
                 val users = rs.firstOrNull { it.emoji.name == name }?.userIds ?: emptyList()
-                val pct = if (total > 0) Math.round(users.size * 100f / total) else 0
+                val pct = if (total > 0) (users.size * 100f / total).roundToInt() else 0
                 val win = closed && total > 0 && users.size == top && top > 0
                 val mine = me != null && me in users
                 Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).then(if (!locked) Modifier.tapNoRipple { onToggle(name) } else Modifier.alpha(0.8f)).padding(4.dp)) {

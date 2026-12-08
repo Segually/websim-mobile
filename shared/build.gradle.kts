@@ -15,6 +15,13 @@ kotlin {
     }
 
     jvm("desktop")
+    // iOS: a static framework that the Xcode project in iosApp/ links (see iosApp/project.yml).
+    listOf(iosArm64(), iosSimulatorArm64()).forEach { target ->
+        target.binaries.framework {
+            baseName = "WebsimShared"
+            isStatic = true
+        }
+    }
 
     // Future targets (iOS, ...) get added here.
 
@@ -40,6 +47,9 @@ kotlin {
         desktopMain.dependencies {
             implementation(libs.ktor.client.cio)
             implementation(libs.kotlinx.coroutines.swing)
+        }
+        iosMain.dependencies {
+            implementation(libs.ktor.client.darwin)
         }
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)

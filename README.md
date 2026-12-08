@@ -2,7 +2,7 @@
 
 An **unofficial, community-built** mobile and desktop client for [websim.com](https://websim.com). It is not an official websim product and is not affiliated with or endorsed by websim.
 
-Built with Compose Multiplatform. Android first, plus a desktop (JVM) host for Linux and Windows.
+Built with Compose Multiplatform. Android first, plus a desktop (JVM) host for Linux and Windows and an iOS host (iOS 17+).
 
 ## Build
 
@@ -25,6 +25,14 @@ Linux desktop:
 ```
 
 The desktop app opens a phone-sized window; resize it wide for the desktop layout. Sign in with the in-app browser window, or point it at an existing session with `WEBSIM_SESSION_FILE` (default `~/.config/websim-mobile/session.json`). That file holds your login: keep it private and never commit it.
+
+iOS (needs macOS with Xcode, JDK 21 and Homebrew; the Xcode project is generated from `iosApp/project.yml` by XcodeGen):
+
+```bash
+./iosApp/build-ipa.sh
+```
+
+This produces an **unsigned** `iosApp/build/websim.ipa`. Sign and install it with a sideloader (Sideloadly, Impactor) using your Apple ID; a free Apple ID's signature lasts 7 days. CI builds the same file: download the `websim-ios-*` artifact of a run of the Build workflow (it is a zip holding the `.ipa`), or `websim-ios.ipa` from a release.
 
 ## Linux desktop notes
 

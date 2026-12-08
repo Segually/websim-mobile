@@ -218,7 +218,7 @@ internal fun CommentComposer(
     if (confirm) Dialog(onDismissRequest = { confirm = false }) {
         Column(Modifier.popIn().clip(RoundedCornerShape(8.dp)).background(if (dark) Color(0xFF212225) else Color.White).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             BasicText("Confirm High Credit Tip", style = wsText(16f, 24f, 600, if (dark) Color(0xFFEDEEF0) else Color(0xFF1C2024)))
-            val pct = if (balance > 0) "%.1f".format(tip * 100.0 / balance) else "0"
+            val pct = if (balance > 0) dev.segually.websim.data.oneDecimal(tip * 100.0 / balance) else "0"
             val ink = wsText(14f, 20f, 400, if (dark) Color(0xFFEDEEF0) else Color(0xFF1C2024))
             BasicText("You are about to tip $tip${"♦".plainGlyphs()} to ${extras?.tipTarget}, which is $pct% of your total balance.", style = ink)
             BasicText("50% of the tip will go to ${extras?.tipTarget}, and 50% will be burned.", style = ink)

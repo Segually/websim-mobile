@@ -13,3 +13,8 @@ session.json
 *.aab
 *.tar.gz
 *.log
+
+# iOS: the Xcode project is generated from iosApp/project.yml
+iosApp/*.xcodeproj
+iosApp/build/
+*.ipa

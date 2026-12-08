@@ -46,9 +46,9 @@ class LiveSocket(private val auth: AuthManager, private val scope: CoroutineScop
         job = scope.launch {
             var backoff = 2_000L
             while (isActive) {
-                val started = System.nanoTime()
+                val started = kotlin.time.TimeSource.Monotonic.markNow()
                 runCatching { connect(onEvent) }
-                val livedMs = (System.nanoTime() - started) / 1_000_000
+                val livedMs = started.elapsedNow().inWholeMilliseconds
                 backoff = if (livedMs > 30_000) 2_000L else (backoff * 2).coerceAtMost(60_000L)
                 delay(backoff)
             }

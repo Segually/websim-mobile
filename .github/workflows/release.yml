@@ -1,6 +1,6 @@
 name: Release
 
-# When a GitHub release is published, build the signed release APK and the Linux build and attach them to it.
+# When a GitHub release is published, build the signed release APK, the Linux and Windows builds and the unsigned iOS .ipa (to be signed by the sideloader) and attach them to it.
 # The asset names carry no version, so https://github.com/<repo>/releases/latest/download/<name> is a stable link
 # (GitHub's "latest" skips pre-releases).
 on:
@@ -98,3 +98,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ github.event.release.tag_name }}" websim-windows-x64.zip --clobber --repo "${{ github.repository }}"
         shell: bash
+
+  ios-release:
+    name: iOS app (unsigned, for sideloading)
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Accept Android SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the unsigned .ipa
+        run: ./iosApp/build-ipa.sh
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp iosApp/build/websim.ipa websim-ios.ipa
+          gh release upload "${{ github.event.release.tag_name }}" websim-ios.ipa --clobber --repo "${{ github.repository }}"

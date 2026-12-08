@@ -83,3 +83,28 @@ jobs:
           path: websim-windows-x64-*.zip
           if-no-files-found: error
           retention-days: 30
+
+  ios-unsigned:
+    name: iOS app (unsigned, for sideloading)
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Accept Android SDK licenses
+        # Gradle configures every module, including the Android ones, even for the iOS build.
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the unsigned .ipa
+        run: ./iosApp/build-ipa.sh
+      - name: Name the .ipa after the commit
+        run: cp iosApp/build/websim.ipa "websim-ios-${GITHUB_SHA::7}.ipa"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: websim-ios-${{ github.sha }}
+          path: websim-ios-*.ipa
+          if-no-files-found: error
+          retention-days: 30

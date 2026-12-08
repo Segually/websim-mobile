@@ -592,7 +592,7 @@ class WebsimApi(private val auth: AuthManager) {
                 path.encodeToByteArray().size > 65535 -> "its name is longer than a zip can hold"
                 !seen.add(path) -> "it lands on the same path as another file in the list"
                 key == null -> "couldn't be read"
-                total + size > maxBytes -> "over the ${"%.1f".format(maxBytes / 1024.0 / 1024.0)} MB this download can hold"
+                total + size > maxBytes -> "over the ${oneDecimal(maxBytes / 1024.0 / 1024.0)} MB this download can hold"
                 else -> null
             }
             if (bad != null) { skipped += Triple(raw, size, bad); continue }
@@ -606,7 +606,7 @@ class WebsimApi(private val auth: AuthManager) {
         if (skipped.isNotEmpty()) {
             val text = buildString {
                 appendLine("These files of the project are not in this zip:"); appendLine()
-                for ((p, sz, why) in skipped) appendLine("$p  (${"%.1f".format(sz / 1024.0 / 1024.0)} MB): $why")
+                for ((p, sz, why) in skipped) appendLine("$p  (${oneDecimal(sz / 1024.0 / 1024.0)} MB): $why")
             }
             zip.add("SKIPPED.txt", text.encodeToByteArray())
         }
