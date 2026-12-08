@@ -1,0 +1,73 @@
+name: Release
+
+# When a GitHub release is published, build the signed release APK and the Linux build and attach them to it.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  android-release:
+    name: Signed Android release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Accept Android SDK licenses
+        # The runner image ships the SDK (ANDROID_HOME); Gradle downloads any missing platform once licenses are accepted.
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore the release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.WEBSIM_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.WEBSIM_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::Missing secrets WEBSIM_KEYSTORE_BASE64 / WEBSIM_KEYSTORE_PASSWORD (Settings > Secrets and variables > Actions)."; exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+      - name: Assemble the release APK
+        env:
+          WEBSIM_KEYSTORE: ${{ runner.temp }}/release.jks
+          WEBSIM_KEYSTORE_PASSWORD: ${{ secrets.WEBSIM_KEYSTORE_PASSWORD }}
+          WEBSIM_KEY_ALIAS: ${{ secrets.WEBSIM_KEY_ALIAS || 'websim' }}
+        run: ./gradlew :androidApp:assembleRelease --no-daemon
+      - name: Verify the signature
+        run: |
+          APK=androidApp/build/outputs/apk/release/androidApp-release.apk
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "$APK" | head -3
+          cp "$APK" "websim-${{ github.event.release.tag_name }}.apk"
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "websim-${{ github.event.release.tag_name }}.apk" --clobber --repo "${{ github.repository }}"
+
+  linux-release:
+    name: Linux desktop build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Package the app image
+        run: ./gradlew :desktopApp:createDistributable --no-daemon
+      - name: Archive
+        run: tar czf "websim-linux-x64-${{ github.event.release.tag_name }}.tar.gz" -C desktopApp/build/compose/binaries/main/app desktopApp
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "websim-linux-x64-${{ github.event.release.tag_name }}.tar.gz" --clobber --repo "${{ github.repository }}"
