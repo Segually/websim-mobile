@@ -38,6 +38,7 @@ compose.desktop {
         // The X11 toolkit package only exists on Linux.
         if (System.getProperty("os.name").lowercase().contains("linux")) jvmArgs("--add-opens=java.desktop/sun.awt.X11=ALL-UNNAMED")
         nativeDistributions {
+            packageVersion = "0.3.0"
             // The jlink'd runtime only holds what Compose needs; JavaFX WebView (the sign-in window) also needs these.
             modules("jdk.unsupported", "jdk.unsupported.desktop", "jdk.jsobject", "jdk.xml.dom", "java.net.http", "java.sql", "java.naming")
             linux { iconFile.set(project.file("icons/websim.png")) }
