@@ -74,34 +74,38 @@ fun ProjectToolsRail(entry: ProjectEntry, services: AppServices) {
     val scope = rememberCoroutineScope()
     val line = if (dark) Color.White.copy(alpha = 0.1f) else Color(0xFFE5E7EB)
     val shape = RoundedCornerShape(16.dp)
-    Column(Modifier.padding(vertical = 4.dp).width(52.dp).clip(shape).background(if (dark) Color.White.copy(alpha = 0.1f) else Color(0xFFF3F4F6))) {
+    val vertical = LocalRailVertical.current
+    RailStack(Modifier.then(if (vertical) Modifier.padding(vertical = 4.dp).width(52.dp) else Modifier.padding(horizontal = 4.dp).height(52.dp)).clip(shape).background(if (dark) Color.White.copy(alpha = 0.1f) else Color(0xFFF3F4F6))) {
         val thumb = rememberImage(services.images, entry.thumbnailSource?.let { services.images.thumbnailUrl(it) })
         val pin = services.pinFor(p.id)
         PinHoverCard(p.title, p.createdBy?.avatarUrl, if (pin != null) "Unpin" else "Pin", services, onAction = { if (pin != null) services.unpin(pin) else services.pinProject(entry) }) {
-        Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).border(1.dp, line, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)).background(Color.White)
+        val thumbShape = if (vertical) RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp) else RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp)
+        Box(railItemModifier().clip(thumbShape).border(1.dp, line, thumbShape).background(Color.White)
             .tapNoRipple { if (services.projectTab != null) services.projectTab = if (mine) "build" else "comments" }) {
             if (thumb != null) Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
         }
-        if (mine) ToolButton("Build", Lucide.Hammer, services.projectTab == "build", null) { services.projectTab = "build" }
-        else ToolButton("History", Lucide.History, services.projectTab == "history", null) { services.toggleTab("history") }
-        ToolButton("Assets", Lucide.LayoutGrid, services.projectTab == "assets", assets.takeIf { it > 0 }) { services.toggleTab("assets") }
-        ToolButton("Comments", Lucide.MessageSquareText, services.projectTab == "comments", p.stats.comments.takeIf { it > 0 }?.toInt()) { services.toggleTab("comments") }
-        if (mine) ToolButton("Settings", Lucide.Settings, services.projectTab == "settings", null) { services.toggleTab("settings") }
-        if (services.visitedTabs.contains("source")) ToolButton("View Source", Lucide.Code, services.projectTab == "source", null) { services.toggleTab("source") }
-        if (services.visitedTabs.contains("stats")) ToolButton("Analytics", Lucide.ChartColumn, services.projectTab == "stats", null) { services.toggleTab("stats") }
+        if (mine) ToolButton("Build", Lucide.Hammer, DesktopDock.isShown(PanelKind.Build), null) { services.projectTab = "build" }
+        else ToolButton("History", Lucide.History, DesktopDock.isShown(PanelKind.History), null) { services.toggleTab("history") }
+        ToolButton("Assets", Lucide.LayoutGrid, DesktopDock.isShown(PanelKind.Assets), assets.takeIf { it > 0 }) { services.toggleTab("assets") }
+        ToolButton("Comments", Lucide.MessageSquareText, DesktopDock.isShown(PanelKind.Comments), p.stats.comments.takeIf { it > 0 }?.toInt()) { services.toggleTab("comments") }
+        if (mine) ToolButton("Settings", Lucide.Settings, DesktopDock.isShown(PanelKind.ProjectSettings), null) { services.toggleTab("settings") }
+        if (services.visitedTabs.contains("source")) ToolButton("View Source", Lucide.Code, DesktopDock.isShown(PanelKind.Source), null) { services.toggleTab("source") }
+        if (services.visitedTabs.contains("stats")) ToolButton("Analytics", Lucide.ChartColumn, DesktopDock.isShown(PanelKind.Analytics), null) { services.toggleTab("stats") }
         ToolsMenu(entry, services, mine)
     }
 }
 
-private fun AppServices.toggleTab(t: String) { projectTab = if (projectTab == t) null else t; if (projectTab != null) visitedTabs += t }
+private fun AppServices.toggleTab(t: String) { if (!DesktopDock.isShown(kindFor(t)) ) visitedTabs += t; DesktopDock.toggleProjectTab(t) }
+
+private fun kindFor(t: String) = PanelKind.entries.first { it.tabKey() == t }
 
 @Composable
 private fun ToolButton(label: String, icon: ImageVector, active: Boolean, badge: Int?, onClick: () -> Unit) {
     val dark = WsTheme.colors.dark
     val ink = if (active) (if (dark) Color.White.copy(alpha = 0.8f) else Color(0xFF111827)) else (if (dark) Color.White.copy(alpha = 0.7f) else Color(0xFF4B5563))
     val activeBg by androidx.compose.animation.animateColorAsState(if (active) (if (dark) Color(0xFF525252) else Color(0xFFD1D5DB)) else Color.Transparent, androidx.compose.animation.core.tween(200, easing = dev.segually.websim.ui.components.SiteEase))
-    Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(16.dp)).background(activeBg).tapNoRipple(onClick), contentAlignment = Alignment.Center) {
+    Box(railItemModifier().clip(RoundedCornerShape(16.dp)).background(activeBg).tapNoRipple(onClick), contentAlignment = Alignment.Center) {
         LucideIcon(icon, 20.dp, ink)
         if (badge != null) Box(
             Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp).height(16.dp).widthIn16().clip(RoundedCornerShape(8.dp))
@@ -143,7 +147,7 @@ private fun ToolsMenu(entry: ProjectEntry, services: AppServices, mine: Boolean)
         if (version != null && (perms?.get("can_edit") ?: mine)) hasData = runCatching { services.api.hasBackend(p.id, version) }.getOrDefault(false).also { services.putCache("hasBackend:${p.id}:$version", it) }
     }
     val url = "https://websim.com/p/${p.id}"
-    Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(16.dp)).tapNoRipple { open = true }, contentAlignment = Alignment.Center) {
+    Box(railItemModifier().clip(RoundedCornerShape(16.dp)).tapNoRipple { open = true }, contentAlignment = Alignment.Center) {
         LucideIcon(Lucide.EllipsisVertical, 20.dp, if (c.dark) Color.White.copy(alpha = 0.7f) else Color(0xFF4B5563))
         if (open) dev.segually.websim.ui.components.AnchoredPopup(dev.segually.websim.ui.components.MenuSide.Beside, { open = false }) {
             Column(Modifier.popIn().width(200.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(vertical = 4.dp)) {

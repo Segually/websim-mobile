@@ -21,6 +21,8 @@ object DevSettings {
     var anomalies by mutableStateOf(false); private set
     /** "auto" follows the window (landscape = desktop layout), "phone" and "desktop" force one of the two designs. */
     var layout by mutableStateOf("auto"); private set
+    /** Desktop layout: panels and the rail can be dragged to any side (on), or stay fixed on the right (off). */
+    var docking by mutableStateOf(true); private set
     /** "grid" or "swipe" (the site's TikTok-style feed: one project per screen, swipe up for the next). */
     var feedStyle by mutableStateOf("grid"); private set
     /** Desktop: right-click a running project → Inspect (Chromium's DevTools). */
@@ -34,6 +36,7 @@ object DevSettings {
         prefs.get("dev.builderCostDebug")?.let { builderCostDebug = it == "true" }
         prefs.get("dev.anomalies")?.let { anomalies = it == "true" }
         prefs.get("dev.layout")?.takeIf { it in LAYOUTS }?.let { layout = it }
+        prefs.get("dev.docking")?.let { docking = it == "true" }
         prefs.get("dev.feedStyle")?.takeIf { it in FEED_STYLES }?.let { feedStyle = it }
         prefs.get("dev.cefDevTools")?.let { cefDevTools = it == "true" }
     }
@@ -42,6 +45,7 @@ object DevSettings {
     fun changeBuilderCostDebug(on: Boolean) { builderCostDebug = on; store?.put("dev.builderCostDebug", on.toString()) }
     fun changeAnomalies(on: Boolean) { anomalies = on; store?.put("dev.anomalies", on.toString()) }
     fun changeLayout(v: String) { if (v in LAYOUTS) { layout = v; store?.put("dev.layout", v) } }
+    fun changeDocking(on: Boolean) { docking = on; store?.put("dev.docking", on.toString()) }
     fun changeFeedStyle(v: String) { if (v in FEED_STYLES) { feedStyle = v; store?.put("dev.feedStyle", v) } }
     fun changeCefDevTools(on: Boolean) { cefDevTools = on; store?.put("dev.cefDevTools", on.toString()) }
 

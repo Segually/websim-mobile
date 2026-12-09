@@ -64,6 +64,7 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
 
     val signedIn = state as? AuthState.SignedIn
     dev.segually.websim.data.DevSettings.attach(auth.platform.preferences)
+    dev.segually.websim.ui.screens.DesktopDock.attach(auth.platform.preferences)
     // Developer setting "Anomalies": a main thread that can't keep a 250 ms timer on time is a stalled UI.
     val watchStalls = dev.segually.websim.data.DevSettings.anomalies
     LaunchedEffect(watchStalls) {
@@ -116,17 +117,49 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
         val landscape = when (dev.segually.websim.data.DevSettings.layout) { "phone" -> false; "desktop" -> true; else -> maxWidth > maxHeight }
         // Layers stack home < builder < profile < project < page. A lower layer's native video panels would draw through the layers above, so they stand down.
         val hasBuilder = services.builder != null; val hasProfile = services.openProfile != null; val hasProject = services.openProject != null; val hasPage = services.openPage != null
+        // The layers over the home screen (builder, profile, project). On the desktop layout they sit beside the rail and docked panels, inside the shell.
+        @Composable fun Layers(topInset: androidx.compose.ui.unit.Dp, bottomInset: androidx.compose.ui.unit.Dp) {
+            services.builder?.let { info ->
+                Box(Modifier.fillMaxSize().blockInput()) {
+                    androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.screens.LocalVideoCovered provides (hasProfile || hasProject || hasPage)) {
+                    dev.segually.websim.ui.screens.BuilderPage(info, services, landscape, topInset, bottomInset) { services.closeBuilder() }
+                    }
+                }
+            }
+            services.openProfile?.let { name ->
+                Box(Modifier.fillMaxSize().blockInput()) {
+                    androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.screens.LocalVideoCovered provides (hasProject || hasPage)) {
+                    dev.segually.websim.ui.screens.ProfilePage(name, services, landscape, topInset, bottomInset) { services.openProfile = null }
+                    }
+                }
+            }
+            services.openProject?.let { open ->
+                Box(Modifier.fillMaxSize().blockInput()) {
+                    androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.screens.LocalVideoCovered provides hasPage) {
+                    dev.segually.websim.ui.screens.ProjectPage(open, services, landscape, topInset, bottomInset) { services.openProject = null }
+                    }
+                }
+            }
+            // Above every page while the builder session is being created, so Create answers at once (a project page's native surface steps aside).
+            if (services.builder == null && services.builderStarting) {
+                dev.segually.websim.platform.ProjectOverlay.Cover()
+                Box(Modifier.fillMaxSize().blockInput()) {
+                    dev.segually.websim.ui.screens.BuilderShell(services, landscape, topInset, bottomInset)
+                }
+            }
+        }
         androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.screens.LocalVideoCovered provides (hasBuilder || hasProfile || hasProject || hasPage)) {
         if (landscape && account != null) {
-            SignedInDesktop(
-                width = maxWidth,
-                topInset = insets.calculateTopPadding(),
-                bottomInset = insets.calculateBottomPadding(),
-                startInset = insets.calculateLeftPadding(dir),
-                endInset = insets.calculateRightPadding(dir),
-                account = account,
-                services = services,
-            )
+            dev.segually.websim.ui.screens.DesktopShell(
+                services = services, account = account,
+                topInset = insets.calculateTopPadding(), bottomInset = insets.calculateBottomPadding(),
+                startInset = insets.calculateLeftPadding(dir), endInset = insets.calculateRightPadding(dir),
+            ) { area ->
+                androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.screens.LocalVideoCovered provides (hasBuilder || hasProfile || hasProject || hasPage)) {
+                    SignedInDesktop(width = maxWidth, area = area, account = account, services = services)
+                }
+                Layers(area.top, area.bottom)
+            }
         } else if (account != null) {
             SignedInMobile(
                 width = maxWidth,
@@ -159,37 +192,7 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
         }
 
         }
-
-        services.builder?.let { info ->
-            Box(Modifier.fillMaxSize().padding(end = if (landscape && state is AuthState.SignedIn) 60.dp else 0.dp).blockInput()) {
-                androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.screens.LocalVideoCovered provides (hasProfile || hasProject || hasPage)) {
-                dev.segually.websim.ui.screens.BuilderPage(info, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.closeBuilder() }
-                }
-            }
-        }
-
-        services.openProfile?.let { name ->
-            Box(Modifier.fillMaxSize().padding(end = if (landscape && state is AuthState.SignedIn) 60.dp else 0.dp).blockInput()) {
-                androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.screens.LocalVideoCovered provides (hasProject || hasPage)) {
-                dev.segually.websim.ui.screens.ProfilePage(name, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.openProfile = null }
-                }
-            }
-        }
-        services.openProject?.let { open ->
-            Box(Modifier.fillMaxSize().padding(end = if (landscape && state is AuthState.SignedIn) 60.dp else 0.dp).blockInput()) {
-                androidx.compose.runtime.CompositionLocalProvider(dev.segually.websim.ui.screens.LocalVideoCovered provides hasPage) {
-                dev.segually.websim.ui.screens.ProjectPage(open, services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding()) { services.openProject = null }
-                }
-            }
-        }
-
-        // Above every page while the builder session is being created, so Create answers at once (a project page's native surface steps aside).
-        if (services.builder == null && services.builderStarting) {
-            dev.segually.websim.platform.ProjectOverlay.Cover()
-            Box(Modifier.fillMaxSize().padding(end = if (landscape && state is AuthState.SignedIn) 60.dp else 0.dp).blockInput()) {
-                dev.segually.websim.ui.screens.BuilderShell(services, landscape, insets.calculateTopPadding(), insets.calculateBottomPadding())
-            }
-        }
+        if (!(landscape && account != null)) Layers(insets.calculateTopPadding(), insets.calculateBottomPadding())
 
         services.openPage?.let { page ->
             dev.segually.websim.platform.ProjectOverlay.Cover()
@@ -198,11 +201,11 @@ private fun AppContent(auth: AuthManager, startWithLogin: Boolean) {
             }
         }
 
-        if (account != null) dev.segually.websim.ui.screens.ProfileOverlay(services, account, mobile = !landscape, endInset = insets.calculateRightPadding(dir), bottomInset = insets.calculateBottomPadding())
+        if (account != null) dev.segually.websim.ui.screens.ProfileOverlay(services, account, mobile = !landscape, endInset = insets.calculateRightPadding(dir), bottomInset = insets.calculateBottomPadding(), startInset = insets.calculateLeftPadding(dir), topInset = insets.calculateTopPadding())
 
         // Toasts sit above every page, so one raised from a project, the builder or a dialog is never hidden under it.
         if (account != null) {
-            if (landscape) dev.segually.websim.ui.screens.ToastHost(services, mobile = false, rightOffset = 60.dp + insets.calculateRightPadding(dir), modifier = Modifier.align(androidx.compose.ui.Alignment.BottomEnd))
+            if (landscape) dev.segually.websim.ui.screens.ToastHost(services, mobile = false, rightOffset = (if (dev.segually.websim.ui.screens.DesktopDock.railEdge == dev.segually.websim.ui.screens.RailEdge.Right) 60.dp else 0.dp) + insets.calculateRightPadding(dir), modifier = Modifier.align(androidx.compose.ui.Alignment.BottomEnd).padding(bottom = if (dev.segually.websim.ui.screens.DesktopDock.railEdge == dev.segually.websim.ui.screens.RailEdge.Bottom) 60.dp else 0.dp))
             else dev.segually.websim.ui.screens.ToastHost(services, mobile = true, rightOffset = 0.dp, modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).padding(bottom = 56.dp + insets.calculateBottomPadding()))
         }
 

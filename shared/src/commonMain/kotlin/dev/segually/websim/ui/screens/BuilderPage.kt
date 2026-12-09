@@ -123,7 +123,12 @@ fun BuilderPage(info: BuilderInfo, services: AppServices, landscape: Boolean, to
     val bg = if (c.dark) Color(0xFF09090B) else Color(0xFFF4F4F5)
     Column(Modifier.fillMaxSize().background(bg).padding(top = topInset).windowInsetsPadding(WindowInsets(bottom = bottomInset).union(WindowInsets.ime))) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (landscape) Row(Modifier.fillMaxSize()) {
+            if (landscape && LocalInDock.current) {
+                // The chat is a panel of the dock, so it can be docked, tabbed with the others or floated.
+                RegisterPanel(PanelKind.Builder) { Box(Modifier.fillMaxSize().background(bg)) { BuilderPanel(chat, services, tab) { tab = it } } }
+                LaunchedEffect(Unit) { DesktopDock.showBuilder() }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { PreviewPlaceholder(chat, services, refresh = refresh) }
+            } else if (landscape) Row(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) { PreviewPlaceholder(chat, services, refresh = refresh) }
                 Box(Modifier.width(400.dp).fillMaxHeight().border(1.dp, if (c.dark) Color(0xFF262626) else Color(0xFFE5E7EB))) { BuilderPanel(chat, services, tab) { tab = it } }
             } else {
@@ -974,7 +979,11 @@ fun BuilderShell(services: AppServices, landscape: Boolean, topInset: Dp, bottom
         }
     }
     Column(Modifier.fillMaxSize().background(bg).padding(top = topInset).windowInsetsPadding(WindowInsets(bottom = bottomInset).union(WindowInsets.ime))) {
-        if (landscape) Row(Modifier.fillMaxSize()) {
+        if (landscape && LocalInDock.current) {
+            RegisterPanel(PanelKind.Builder) { Box(Modifier.fillMaxSize().background(bg)) { Panel(Modifier.fillMaxSize()) } }
+            LaunchedEffect(Unit) { DesktopDock.showBuilder() }
+            Box(Modifier.fillMaxSize())
+        } else if (landscape) Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxHeight())
             Panel(Modifier.width(400.dp).fillMaxHeight().border(1.dp, line))
         } else Panel(Modifier.fillMaxSize())

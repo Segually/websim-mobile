@@ -3,7 +3,7 @@ package dev.segually.websim.ui.screens
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -64,15 +66,17 @@ fun PinnedRail(services: AppServices) {
     val currentId = services.openProject?.project?.id
     val dark = WsTheme.colors.dark
     val pitch = with(androidx.compose.ui.platform.LocalDensity.current) { 48.dp.toPx() }
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val vertical = LocalRailVertical.current
+    val stackModifier = if (vertical) Modifier.fillMaxWidth().padding(top = 8.dp) else Modifier.fillMaxHeight().padding(start = 8.dp)
+    val items: @Composable () -> Unit = {
         pins.forEachIndexed { index, pin ->
             var drag by remember(pin.id) { mutableFloatStateOf(0f) }
             var dragging by remember(pin.id) { mutableStateOf(false) }
             Box(
-                Modifier.fillMaxWidth().height(32.dp).zIndex(if (dragging) 1f else 0f)
-                    .graphicsLayer { translationY = drag; alpha = if (dragging) 0.9f else 1f }
-                    .pointerInput(pin.id, pins.size) {
-                        detectVerticalDragGestures(
+                (if (vertical) Modifier.fillMaxWidth().height(32.dp) else Modifier.fillMaxHeight().width(32.dp)).zIndex(if (dragging) 1f else 0f)
+                    .graphicsLayer { if (vertical) translationY = drag else translationX = drag; alpha = if (dragging) 0.9f else 1f }
+                    .pointerInput(pin.id, pins.size, vertical) {
+                        detectDragGestures(
                             onDragStart = { dragging = true },
                             onDragEnd = {
                                 val target = (index + (drag / pitch).roundToInt()).coerceIn(0, pins.lastIndex)
@@ -80,7 +84,7 @@ fun PinnedRail(services: AppServices) {
                                 if (target != index) services.movePin(pin, target)
                             },
                             onDragCancel = { dragging = false; drag = 0f },
-                            onVerticalDrag = { change, amount -> change.consume(); drag += amount },
+                            onDrag = { change, amount -> change.consume(); drag += if (vertical) amount.y else amount.x },
                         )
                     },
                 contentAlignment = Alignment.Center,
@@ -89,12 +93,13 @@ fun PinnedRail(services: AppServices) {
                     PinnedTile(pin.entry, services, current = pin.project.id == currentId)
                 }
                 if (pin.project.id == currentId && !dragging) Box(
-                    Modifier.align(Alignment.CenterEnd).offset(x = 2.dp).size(width = 4.dp, height = 16.dp).clip(CircleShape)
+                    (if (vertical) Modifier.align(Alignment.CenterEnd).offset(x = 2.dp).size(width = 4.dp, height = 16.dp) else Modifier.align(Alignment.BottomCenter).offset(y = 2.dp).size(width = 16.dp, height = 4.dp)).clip(CircleShape)
                         .background(if (dark) Color(0xFFF5F5F5) else Color(0xFF171717)),
                 )
             }
         }
     }
+    RailStack(stackModifier, spacing = 16.dp) { items() }
 }
 
 @Composable

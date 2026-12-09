@@ -7,6 +7,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -84,6 +86,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -114,13 +120,11 @@ private fun RailButton(icon: ImageVector, size: Dp = 44.dp, iconSize: Dp = 20.dp
 @Composable
 fun SignedInDesktop(
     width: Dp,
-    topInset: Dp,
-    bottomInset: Dp,
-    startInset: Dp,
-    endInset: Dp,
+    area: DockArea,
     account: AccountUi,
     services: AppServices,
 ) {
+    val topInset = area.top; val startInset = area.start
     val c = WsTheme.colors
     val s = WsTheme.signedIn
     var menuOpenUnused by remember { mutableStateOf(false) }
@@ -133,12 +137,7 @@ fun SignedInDesktop(
     val listState = rememberLazyListState()
     LoadMoreOnEnd(listState, home.feed)
     LoadMorePostsOnEnd(listState, posts, enabled = tab == 1)
-    val railWidth = 60.dp
-    
-    var panel by remember { mutableStateOf<PanelKind?>(null) }
-    var lastPanel by remember { mutableStateOf(PanelKind.Projects) }
-    fun toggle(k: PanelKind) { panel = if (panel == k) null else k; lastPanel = k }
-    val mainWidth = width - railWidth - endInset - if (panel != null) 400.dp else 0.dp
+    val mainWidth = area.width
     // grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)), gap 16, inside a 1264px-max box
     val contentWidth = minOf(1264.dp, mainWidth - 32.dp)
     val columns = ((contentWidth + 16.dp) / 316.dp).toInt().coerceAtLeast(1)
@@ -219,52 +218,86 @@ fun SignedInDesktop(
             }
             }
             }
-            androidx.compose.animation.AnimatedVisibility(
-                visible = panel != null,
-                enter = androidx.compose.animation.expandHorizontally(tween(200, easing = dev.segually.websim.ui.components.SiteEase), expandFrom = Alignment.Start) + androidx.compose.animation.fadeIn(tween(200)),
-                exit = androidx.compose.animation.shrinkHorizontally(tween(200, easing = dev.segually.websim.ui.components.SiteEase), shrinkTowards = Alignment.Start) + androidx.compose.animation.fadeOut(tween(150)),
-            ) {
-                PanelFrame(Modifier.padding(top = topInset)) {
-                    when (lastPanel) {
-                        PanelKind.Notifications -> NotificationsPanel(services, onClose = { panel = null })
-                        PanelKind.Likes -> LikesPanel(services)
-                        PanelKind.Projects -> ProjectsPanel(services)
-                    }
-                }
-            }
-            // Rail
-            Row(Modifier.width(railWidth + endInset).fillMaxHeight().background(s.railBg)) {
-            Box(Modifier.width(1.dp).fillMaxHeight().background(s.railBorder))
-            Column(
-                Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp + topInset, bottom = 5.dp + bottomInset, end = endInset),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    val logoSrc = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                    val logoScale by androidx.compose.animation.core.animateFloatAsState(if (logoSrc.collectIsHoveredAsState().value) 1.05f else 1f, tween(200, easing = androidx.compose.animation.core.CubicBezierEasing(0.4f, 0f, 0.2f, 1f))) // site: hover:scale-105 duration-200
-                    Box(Modifier.size(48.dp).graphicsLayer { scaleX = logoScale; scaleY = logoScale }.hoverable(logoSrc).tapNoRipple { services.goHome(); panel = null }.padding(4.dp)) {
-                        Image(painterResource(Res.drawable.swirl), null, Modifier.fillMaxSize().clip(CircleShape))
-                    }
-                    Spacer(Modifier.height(8.dp)) // site (measured live): 8 between the logo and the bell
-                    RailButton(Lucide.Bell, onClick = { toggle(PanelKind.Notifications) }, active = panel == PanelKind.Notifications, badge = { services.unreadLabel?.let { CountBadge(it, 18.dp, Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-1).dp)) } })
-                    RailButton(Lucide.Heart, onClick = { toggle(PanelKind.Likes) }, active = panel == PanelKind.Likes)
-                    RailButton(Lucide.Folder, onClick = { toggle(PanelKind.Projects) }, active = panel == PanelKind.Projects)
-                    RailButton(Lucide.Plus, size = 48.dp, iconSize = 24.dp, onClick = { postScope.launch { services.startBuilder() } })
-                    services.openProject?.let { ProjectToolsRail(it, services) }
-                    PinnedRail(services)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    RailButton(Lucide.Bell, onClick = { services.openPage = "credits" }, active = services.openPage == "credits", badge = { if (services.hasClaimable) CountBadge(null, 8.dp, Modifier.align(Alignment.TopEnd)) }, content = { LucideIcon(WsIcons.Credits, 20.dp, s.railIcon) })
-                    RailButton(Lucide.MessageSquare, onClick = { services.feedbackOpen = true })
-                    RailButton(Lucide.PanelRightOpen, onClick = { panel = if (panel != null) null else lastPanel }, active = panel != null)
-                    val pv = dev.segually.websim.ui.components.rememberSiteHover(0)
-                    Box(Modifier.size(48.dp).clip(RoundedCornerShape(4.8.dp)).siteHover(pv).background(pv.color(Color.Transparent, if (WsTheme.colors.dark) Color(0xFF262626) else Color(0xFFF3F4F6))).tapNoRipple { services.profileMenuOpen = !services.profileMenuOpen }.padding(8.dp)) { ProfileAvatar(account.avatar, 32.dp) } // site: rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800
-                }
-            }
-            }
         }
 
+    }
+}
+
+/**
+ * The site's rail, on any edge of the window. Drag its empty space to another edge (like the Windows taskbar); [onDrag]
+ * gets the pointer's window position while dragging and null when it is let go.
+ */
+@Composable
+fun DesktopRail(
+    services: AppServices, account: AccountUi, edge: RailEdge,
+    topInset: Dp, bottomInset: Dp, startInset: Dp, endInset: Dp,
+    onDrag: (androidx.compose.ui.geometry.Offset?) -> Unit,
+) {
+    val s = WsTheme.signedIn
+    val vertical = edge.vertical
+    val postScope = androidx.compose.runtime.rememberCoroutineScope()
+    var handleOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val handle = Modifier
+        .onGloballyPositioned { handleOrigin = it.positionInRoot() }
+        .pointerInput(edge) {
+            detectDragGestures(
+                onDragStart = { onDrag(handleOrigin + it) },
+                onDragEnd = { onDrag(null) }, onDragCancel = { onDrag(null) },
+                onDrag = { change, _ -> change.consume(); onDrag(handleOrigin + change.position) },
+            )
+        }
+    val box = when (edge) {
+        RailEdge.Right -> Modifier.width(RailThickness + endInset).fillMaxHeight()
+        RailEdge.Left -> Modifier.width(RailThickness + startInset).fillMaxHeight()
+        RailEdge.Top -> Modifier.height(RailThickness + topInset).fillMaxWidth()
+        RailEdge.Bottom -> Modifier.height(RailThickness + bottomInset).fillMaxWidth()
+    }
+    @Composable fun Gap(d: Dp) = Spacer(if (vertical) Modifier.height(d) else Modifier.width(d))
+    val first: @Composable () -> Unit = {
+        val logoSrc = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val logoScale by androidx.compose.animation.core.animateFloatAsState(if (logoSrc.collectIsHoveredAsState().value) 1.05f else 1f, tween(200, easing = androidx.compose.animation.core.CubicBezierEasing(0.4f, 0f, 0.2f, 1f))) // site: hover:scale-105 duration-200
+        Box(Modifier.size(48.dp).graphicsLayer { scaleX = logoScale; scaleY = logoScale }.hoverable(logoSrc).tapNoRipple { services.goHome(); DesktopDock.closeAll() }.padding(4.dp)) {
+            Image(painterResource(Res.drawable.swirl), null, Modifier.fillMaxSize().clip(CircleShape))
+        }
+        Gap(8.dp) // site (measured live): 8 between the logo and the bell
+        RailButton(Lucide.Bell, onClick = { DesktopDock.toggle(PanelKind.Notifications) }, active = DesktopDock.isShown(PanelKind.Notifications), badge = { services.unreadLabel?.let { CountBadge(it, 18.dp, Modifier.align(Alignment.TopEnd).offset(x = 2.dp, y = (-1).dp)) } })
+        RailButton(Lucide.Heart, onClick = { DesktopDock.toggle(PanelKind.Likes) }, active = DesktopDock.isShown(PanelKind.Likes))
+        RailButton(Lucide.Folder, onClick = { DesktopDock.toggle(PanelKind.Projects) }, active = DesktopDock.isShown(PanelKind.Projects))
+        RailButton(Lucide.Plus, size = 48.dp, iconSize = 24.dp, onClick = { postScope.launch { services.startBuilder() } })
+        services.openProject?.let { ProjectToolsRail(it, services) }
+        PinnedRail(services)
+    }
+    val last: @Composable () -> Unit = {
+        RailButton(Lucide.Bell, onClick = { services.openPage = "credits" }, active = services.openPage == "credits", badge = { if (services.hasClaimable) CountBadge(null, 8.dp, Modifier.align(Alignment.TopEnd)) }, content = { LucideIcon(WsIcons.Credits, 20.dp, s.railIcon) })
+        RailButton(Lucide.MessageSquare, onClick = { services.feedbackOpen = true })
+        RailButton(Lucide.PanelRightOpen, onClick = { DesktopDock.toggleAny() }, active = DesktopDock.anyOpen)
+        val pv = dev.segually.websim.ui.components.rememberSiteHover(0)
+        Box(Modifier.size(48.dp).clip(RoundedCornerShape(4.8.dp)).siteHover(pv).background(pv.color(Color.Transparent, if (WsTheme.colors.dark) Color(0xFF262626) else Color(0xFFF3F4F6))).tapNoRipple { services.profileMenuOpen = !services.profileMenuOpen }.padding(8.dp)) { ProfileAvatar(account.avatar, 32.dp) } // site: rounded-lg hover:bg-gray-100 dark:hover:bg-neutral-800
+    }
+    val line = @Composable { Box((if (vertical) Modifier.width(1.dp).fillMaxHeight() else Modifier.height(1.dp).fillMaxWidth()).background(s.railBorder)) }
+    @Composable fun RowScope.vBody() = Column(
+        Modifier.weight(1f).fillMaxHeight().padding(top = 8.dp + topInset, bottom = 5.dp + bottomInset, end = if (edge == RailEdge.Right) endInset else 0.dp, start = if (edge == RailEdge.Left) startInset else 0.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        RailStack { first() }
+        Box(handle.weight(1f).fillMaxWidth())
+        RailStack { last() }
+    }
+    @Composable fun ColumnScope.hBody() = Row(
+        Modifier.weight(1f).fillMaxWidth().padding(start = 8.dp + startInset, end = 8.dp + endInset, top = if (edge == RailEdge.Top) topInset else 0.dp, bottom = if (edge == RailEdge.Bottom) bottomInset else 0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RailStack { first() }
+        Box(handle.weight(1f).fillMaxHeight())
+        RailStack { last() }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalRailVertical provides vertical) {
+        when (edge) {
+            RailEdge.Right -> Row(box.background(s.railBg)) { line(); vBody() }
+            RailEdge.Left -> Row(box.background(s.railBg)) { vBody(); line() }
+            RailEdge.Top -> Column(box.background(s.railBg)) { hBody(); line() }
+            RailEdge.Bottom -> Column(box.background(s.railBg)) { line(); hBody() }
+        }
     }
 }
 
@@ -426,12 +459,12 @@ private fun MobileSearchBar(value: String, onChange: (String) -> Unit, onCancel:
 
 /** The profile menu and Feedback dialog, drawn above every page (project, builder, profile, site pages) so the rail's avatar and feedback buttons always respond. */
 @Composable
-fun ProfileOverlay(services: AppServices, account: AccountUi, mobile: Boolean, endInset: Dp, bottomInset: Dp) {
-    val railWidth = 60.dp
+fun ProfileOverlay(services: AppServices, account: AccountUi, mobile: Boolean, endInset: Dp, bottomInset: Dp, startInset: Dp = 0.dp, topInset: Dp = 0.dp) {
+    val origin = if (mobile) androidx.compose.ui.graphics.TransformOrigin(1f, 1f) else when (DesktopDock.railEdge) { RailEdge.Left -> androidx.compose.ui.graphics.TransformOrigin(0f, 1f); RailEdge.Top -> androidx.compose.ui.graphics.TransformOrigin(1f, 0f); else -> androidx.compose.ui.graphics.TransformOrigin(1f, 1f) }
     // in portrait the menu sits over the embedded project, which paints above Compose
     // On desktop the menu opens over the page only when the swipe feed has a project running there.
     dev.segually.websim.platform.ProjectOverlay.Cover(services.profileMenuOpen && (mobile || dev.segually.websim.data.DevSettings.feedStyle == "swipe"))
-    androidx.compose.animation.AnimatedVisibility(services.profileMenuOpen, Modifier.fillMaxSize(), enter = androidx.compose.animation.fadeIn(tween(150)) + androidx.compose.animation.scaleIn(tween(150, easing = dev.segually.websim.ui.components.SiteEase), initialScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)), exit = androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.scaleOut(tween(120), targetScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f))) {
+    androidx.compose.animation.AnimatedVisibility(services.profileMenuOpen, Modifier.fillMaxSize(), enter = androidx.compose.animation.fadeIn(tween(150)) + androidx.compose.animation.scaleIn(tween(150, easing = dev.segually.websim.ui.components.SiteEase), initialScale = 0.95f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)), exit = androidx.compose.animation.fadeOut(tween(120)) + androidx.compose.animation.scaleOut(tween(120), targetScale = 0.95f, transformOrigin = origin)) {
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().tapNoRipple { services.profileMenuOpen = false })
             ProfileMenu(
@@ -442,7 +475,7 @@ fun ProfileOverlay(services: AppServices, account: AccountUi, mobile: Boolean, e
                 onEntry = { services.profileMenuOpen = false; services.userName = account.username; services.userAvatarBitmap = account.avatar; services.openPage = when (it) { "Creator Dashboard" -> "creator"; "Upgrade Plan", "Manage Plan" -> "plan"; "Settings" -> "settings"; "Credits" -> "credits"; else -> null } },
                 plan = services.plan, planCancels = services.planCancels,
                 modifier = if (mobile) Modifier.align(Alignment.BottomEnd).padding(end = 13.dp, bottom = 68.dp + bottomInset)
-                else Modifier.align(Alignment.BottomEnd).padding(end = railWidth + endInset + 1.5.dp, bottom = 10.dp + bottomInset),
+                else Modifier.align(DesktopDock.menuAlignment()).padding(DesktopDock.menuPadding(RailThickness, endInset, startInset, topInset, bottomInset)),
             )
         }
     }

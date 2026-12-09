@@ -80,21 +80,11 @@ import dev.segually.websim.ui.components.tapNoRipple
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-enum class PanelKind { Notifications, Likes, Projects }
+enum class PanelKind { Notifications, Likes, Projects, Comments, Build, History, Assets, ProjectSettings, Source, Analytics, Builder }
 
 private val Blue600 = Color(0xFF2563EB)
 private val Blue400 = Color(0xFF60A5FA)
 private val Blue500 = Color(0xFF3B82F6)
-
-/** The 400px column that opens left of the rail: 1px border, white / neutral-900 body. */
-@Composable
-fun PanelFrame(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val c = WsTheme.colors
-    Row(modifier.width(400.dp).fillMaxHeight()) {
-        Box(Modifier.width(1.dp).fillMaxHeight().background(if (c.dark) Color.White.copy(alpha = 0.2f) else Color(0xFFE5E7EB)))
-        Box(Modifier.weight(1f).fillMaxHeight().background(c.page)) { content() }
-    }
-}
 
 /** Colours the site's notification renderer uses (`gr` in its bundle): text 60%, user/project names bold underlined ink. */
 private class NoteInk(val dim: Color, val ink: Color, val link: Color)
@@ -188,7 +178,7 @@ private fun NotificationRow(n: ApiNotification, services: AppServices, mobile: B
 }
 
 @Composable
-fun NotificationsPanel(services: AppServices, onClose: () -> Unit, mobile: Boolean = false) {
+fun NotificationsPanel(services: AppServices, onClose: () -> Unit, mobile: Boolean = false, header: Boolean = true) {
     val c = WsTheme.colors
     val seed = remember { services.peek<dev.segually.websim.data.NotificationPage>("notifications") }
     var items by remember { mutableStateOf<List<ApiNotification>?>(seed?.data?.map { it.notification }?.filter { !it.archived }) }
@@ -228,7 +218,7 @@ fun NotificationsPanel(services: AppServices, onClose: () -> Unit, mobile: Boole
     val sep = Color(0xFF00002F).copy(alpha = 0.15f)
     Column(Modifier.fillMaxSize()) {
         if (mobile) MobileTabHeader("Notifications")
-        else Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 8.dp, vertical = 0.dp).padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
+        else if (header) Row(Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 8.dp, vertical = 0.dp).padding(top = 4.dp), horizontalArrangement = Arrangement.End) {
             Box(Modifier.size(36.dp).clip(CircleShape).tapNoRipple(onClose), contentAlignment = Alignment.Center) {
                 LucideIcon(Lucide.X, 18.dp, if (c.dark) Color(0xFF9CA3AF) else Color(0xFF6B7280))
             }

@@ -123,6 +123,7 @@ internal fun DeveloperPage(services: AppServices, topInset: Dp, bottomInset: Dp,
             Section("Display")
             Toggle("Inset", "Rounded corners on the running project's frame (the site's show_inset).", DevSettings.inset) { DevSettings.changeInset(it) }
             Choice("Force layout", "Auto follows the window shape; Phone and Desktop pin one of the two designs.", listOf("auto" to "Auto", "phone" to "Phone", "desktop" to "Desktop"), DevSettings.layout) { DevSettings.changeLayout(it) }
+            Toggle("Panel docking", "Desktop layout: drag the rail and panels to any side. Off keeps them fixed on the right.", DevSettings.docking) { DevSettings.changeDocking(it); DesktopDock.reflow() }
             Choice("Feed style", "Grid is the usual feed; Swipe shows one project per screen (the site's TikTok-style feed).", listOf("grid" to "Grid", "swipe" to "Swipe"), DevSettings.feedStyle) { DevSettings.changeFeedStyle(it) }
 
             Section("Builder")

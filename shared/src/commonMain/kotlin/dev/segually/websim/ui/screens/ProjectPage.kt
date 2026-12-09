@@ -247,16 +247,36 @@ internal fun PlayerThumb(entry: ProjectEntry, services: AppServices, modifier: M
 private fun DesktopProject(entry: ProjectEntry, services: AppServices, like: LikeState, thread: CommentThread, comments: List<ApiComment>?, topInset: Dp, onClose: () -> Unit, onLike: () -> Unit) {
     val c = WsTheme.colors
     val p = entry.project ?: return
-    val sidebarBg = if (c.dark) Color(0xFF09090B) else Color(0xFFF4F4F5)
-    val headerBg = if (c.dark) Color(0xFF1B1B1D) else Color(0xFFF4F4F5)
     val line = if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB)
+    val mine = services.me != null && p.createdBy?.username == services.me
+    val inDock = LocalInDock.current
+    if (inDock) {
+        // The tabs of the right-hand column are panels of the dock: they live wherever the user put them.
+        val kinds = listOf(PanelKind.Comments, PanelKind.History, PanelKind.Assets, PanelKind.Source, PanelKind.Analytics) + if (mine) listOf(PanelKind.Build, PanelKind.ProjectSettings) else emptyList()
+        kinds.forEach { k -> RegisterPanel(k) { ProjectSidebarContent(k.tabKey(), entry, services, like, thread, onLike) } }
+    }
     Row(Modifier.fillMaxSize().background(if (c.dark) Color(0xFF111111) else Color(0xFFF3F4F6)).padding(top = topInset)) {
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
             ProjectPlayer(entry, services, Modifier.fillMaxSize(), ContentScale.Fit)
         }
-        if (services.projectTab != null) Box(Modifier.width(1.dp).fillMaxHeight().background(line))
-        if (services.projectTab != null) Column(Modifier.width(399.dp).fillMaxHeight().background(sidebarBg)) {
-            val showHeader = services.projectTab == "comments" || services.projectTab == null || services.projectTab == "stats"
+        if (!inDock && services.projectTab != null) {
+            Box(Modifier.width(1.dp).fillMaxHeight().background(line))
+            Box(Modifier.width(399.dp).fillMaxHeight()) { ProjectSidebarContent(services.projectTab, entry, services, like, thread, onLike) }
+        }
+    }
+}
+
+/** The right-hand column of the desktop project page for one tab. */
+@Composable
+private fun ProjectSidebarContent(tab: String?, entry: ProjectEntry, services: AppServices, like: LikeState, thread: CommentThread, onLike: () -> Unit) {
+    val c = WsTheme.colors
+    val p = entry.project ?: return
+    val sidebarBg = if (c.dark) Color(0xFF09090B) else Color(0xFFF4F4F5)
+    val headerBg = if (c.dark) Color(0xFF1B1B1D) else Color(0xFFF4F4F5)
+    val line = if (c.dark) Color(0xFF404040) else Color(0xFFE5E7EB)
+    val comments = thread.items
+    Column(Modifier.fillMaxSize().background(sidebarBg)) {
+            val showHeader = tab == "comments" || tab == null || tab == "stats"
             if (showHeader) Column(Modifier.fillMaxWidth().background(headerBg).padding(start = 10.dp, end = 10.dp, top = 12.dp, bottom = 10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                     UserAvatarImage(services.images, p.createdBy?.avatarUrl, 40.dp, Modifier.tapNoRipple { services.openProfileOf(p.createdBy?.username) })
@@ -295,12 +315,10 @@ private fun DesktopProject(entry: ProjectEntry, services: AppServices, like: Lik
                 if (d != null) BasicText(d, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp), style = wsText(15f, 24.375f, 400, if (c.dark) Color(0xFF9CA3AF) else Color(0xFF4B5563)))
             }
             if (showHeader) Box(Modifier.fillMaxWidth().height(1.dp).background(line))
-            val tab = services.projectTab
             if (tab == "comments" || tab == null) {
                 CommentsList(thread, comments, services, Modifier.weight(1f), sidePad = 8.dp)
                 NextUp(p.id, p.createdBy?.id, services)
             } else ProjectSidebarTab(tab, entry, services, Modifier.weight(1f).fillMaxWidth())
-        }
     }
 }
 

@@ -76,7 +76,7 @@ fun SitePage(page: String, services: AppServices, landscape: Boolean, topInset: 
     when (page) {
         "creator" -> CreatorDashboard(services, topInset, bottomInset, onClose)
         "plan" -> PlanPage(services, topInset, bottomInset, onClose)
-        "settings" -> SettingsPage(services, topInset, bottomInset, onClose)
+        "settings" -> SettingsPage(services, landscape, topInset, bottomInset, onClose)
         "credits" -> CreditsPanel(services, landscape, topInset, bottomInset, onClose)
         "developer" -> DeveloperPage(services, topInset, bottomInset, onClose)
     }
@@ -222,7 +222,7 @@ private fun PlanPage(services: AppServices, topInset: Dp, bottomInset: Dp, onClo
 }
 
 @Composable
-private fun SettingsPage(services: AppServices, topInset: Dp, bottomInset: Dp, onClose: () -> Unit) {
+private fun SettingsPage(services: AppServices, landscape: Boolean, topInset: Dp, bottomInset: Dp, onClose: () -> Unit) {
     val c = WsTheme.colors
     val name = services.userName
     val avatar = services.userAvatarBitmap
@@ -491,8 +491,8 @@ private fun CreditsPanel(services: AppServices, landscape: Boolean, topInset: Dp
     var dimOn by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { dimOn = true }
     val dim by androidx.compose.animation.core.animateFloatAsState(if (dimOn) 0.4f else 0f, androidx.compose.animation.core.tween(150, easing = dev.segually.websim.ui.components.SiteEase))
-    Box(Modifier.fillMaxSize().background(if (landscape) Color.Transparent else Color.Black.copy(alpha = dim)).tapNoRipple(onClose).padding(top = topInset, bottom = bottomInset), contentAlignment = if (landscape) Alignment.BottomEnd else Alignment.Center) {
-        Column(Modifier.popIn().then(if (landscape) Modifier.padding(end = 68.dp, bottom = 10.dp) else Modifier.padding(16.dp)).width(350.dp).clip(shape).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, border, shape).tapNoRipple { }.padding(16.dp)) {
+    Box(Modifier.fillMaxSize().background(if (landscape) Color.Transparent else Color.Black.copy(alpha = dim)).tapNoRipple(onClose).padding(top = topInset, bottom = bottomInset), contentAlignment = if (landscape) DesktopDock.menuAlignment() else Alignment.Center) {
+        Column(Modifier.popIn().then(if (landscape) Modifier.padding(DesktopDock.menuPadding(RailThickness + 8.dp, 0.dp, 0.dp, 0.dp, 0.dp)) else Modifier.padding(16.dp)).width(350.dp).clip(shape).background(if (c.dark) Color(0xFF1B1B1D) else Color.White).border(1.dp, border, shape).tapNoRipple { }.padding(16.dp)) {
             if (about) { AboutCredits(c, grey, border) { about = false }; return@Column }
             Box(Modifier.fillMaxWidth()) {
                 BasicText("Credits", modifier = Modifier.fillMaxWidth(), style = wsText(16f, 24f, 400, c.text).copy(textAlign = TextAlign.Center))
