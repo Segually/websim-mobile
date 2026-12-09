@@ -40,6 +40,8 @@ compose.desktop {
         nativeDistributions {
             // The jlink'd runtime only holds what Compose needs; JavaFX WebView (the sign-in window) also needs these.
             modules("jdk.unsupported", "jdk.unsupported.desktop", "jdk.jsobject", "jdk.xml.dom", "java.net.http", "java.sql", "java.naming")
+            linux { iconFile.set(project.file("icons/websim.png")) }
+            windows { iconFile.set(project.file("icons/websim.ico")) }
         }
     }
 }

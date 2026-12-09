@@ -171,6 +171,7 @@ fun main() {
             visible = shown,
             onCloseRequest = { if (useTray) shown = false else exitApplication() },
             title = "websim",
+            icon = remember { androidx.compose.ui.graphics.painter.BitmapPainter(androidx.compose.ui.res.useResource("icon.png", ::loadImageBitmapIcon)) },
             state = rememberWindowState(size = DpSize(412.dp, 915.dp)),
         ) {
             focused = LocalWindowInfo.current.isWindowFocused
@@ -201,3 +202,5 @@ fun main() {
         }
     }
 }
+
+private fun loadImageBitmapIcon(stream: java.io.InputStream) = androidx.compose.ui.res.loadImageBitmap(stream)
