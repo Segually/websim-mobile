@@ -257,7 +257,7 @@ private fun DesktopProject(entry: ProjectEntry, services: AppServices, like: Lik
     }
     Row(Modifier.fillMaxSize().background(if (c.dark) Color(0xFF111111) else Color(0xFFF3F4F6)).padding(top = topInset)) {
         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-            ProjectPlayer(entry, services, Modifier.fillMaxSize(), ContentScale.Fit)
+            ProjectPlayer(entry, services, Modifier.fillMaxSize(), ContentScale.Fit, services.buildPreview?.takeIf { it.spec.projectId == p.id })
         }
         if (!inDock && services.projectTab != null) {
             Box(Modifier.width(1.dp).fillMaxHeight().background(line))

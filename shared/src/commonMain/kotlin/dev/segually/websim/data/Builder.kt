@@ -29,7 +29,7 @@ import kotlinx.serialization.json.put
  * `{}` creates a project, `{project_id, project_version, version_picked: true}` opens one for editing and
  * `{project_id, project_version, remix: true}` remixes it into a new project (`project_id` here is the new one).
  */
-data class BuilderInfo(val projectId: String, val version: Int, val wsUrl: String, val previewUrl: String?)
+data class BuilderInfo(val projectId: String, val version: Int, val wsUrl: String, val previewUrl: String?, val previewToken: String? = null)
 
 /** One row of `GET /projects/:id/revisions` (`data[].project_revision` + `data[].site.prompt.text`). */
 data class RevisionRow(val id: String, val version: Int, val draft: Boolean, val screenshot: String?, val prompt: String?, val from: Int? = null)
@@ -116,6 +116,69 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
         }
     }
 
+    /**
+     * The site's live preview: while a build session is open the project's frame shows the sandbox's own preview (`preview_url`)
+     * instead of a saved revision, reloaded (`?r=<nonce>`) whenever the workspace changes: after the runtime is configured, after a
+     * finished edit that changed the file list (`list_files`), and when the project is updated from elsewhere.
+     */
+    var previewNonce by mutableStateOf(0)
+        private set
+    /** The replay is done and the preview may show (the site's `previewReady`). */
+    var previewReady by mutableStateOf(false)
+        private set
+    /** Workspace changes the session hasn't saved as a revision yet (the site's `revisionState.unsaved`). */
+    var unsaved by mutableStateOf(false)
+        private set
+    /** The site's builder view (`Xo`): the sandbox's preview shows while a turn runs or changes are unsaved, otherwise the saved revision. */
+    val takesOver get() = previewReady && (busy || unsaved)
+    private val toolKinds = mutableMapOf<String, String>()
+    private var filesSig: String? = null
+    private var filesJob: Job? = null
+    private var seeded = false
+    private var ctlId = 0
+    private val pendingControl = mutableMapOf<String, kotlinx.coroutines.CompletableDeferred<JsonObject>>()
+
+    /** A control frame with an `id`, answered by the `*_status` frame carrying the same id. */
+    private suspend fun control(frame: JsonObject, timeoutMs: Long): JsonObject? {
+        val id = "ctl-${ctlId++}"
+        val answer = kotlinx.coroutines.CompletableDeferred<JsonObject>()
+        pendingControl[id] = answer
+        return try {
+            write(JsonObject(frame + ("id" to JsonPrimitive(id))))
+            kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { answer.await() }
+        } finally { pendingControl.remove(id) }
+    }
+
+    /** One second after an edit finished (the site's `oo`): the preview reloads if the sandbox's file list (path, size, mtime) changed. */
+    private fun checkFiles() {
+        if (filesJob?.isActive == true) return
+        filesJob = scope.launch {
+            kotlinx.coroutines.delay(1000)
+            val r = runCatching { control(buildJsonObject { put("websim", "list_files") }, 30_000) }.getOrNull()
+            val files = r?.takeIf { it["phase"].str() == "done" }?.get("files") as? JsonArray
+            val sig = files?.joinToString("\n") { f -> val o = f as? JsonObject; "${o?.get("path").str()}\u0000${o?.get("size").str()}\u0000${o?.get("mtime").str()}" }
+                ?.lines()?.sorted()?.joinToString("\n")
+            if (files == null || sig != filesSig) { filesSig = sig; previewNonce++; unsaved = true }
+        }
+    }
+
+    /** The site's `client.uploadFile`: writes an upload's bytes (base64) into the sandbox's workspace. */
+    suspend fun uploadToSandbox(path: String, base64: String, size: Long) {
+        val r = control(buildJsonObject { put("websim", "upload"); put("path", path); put("data", base64); put("size", size) }, 60_000) ?: error("Timed out uploading $path")
+        if (r["phase"].str() != "done" || r["path"].str() == null) error(r["message"].str() ?: "Upload failed")
+        unsaved = true
+    }
+
+    private var checkpointJob: Job? = null
+    /** The site's `scheduleSandboxCheckpoint`: two seconds after the last workspace write, a save revision with [message]. */
+    fun checkpoint(message: String) {
+        checkpointJob?.cancel()
+        checkpointJob = scope.launch {
+            kotlinx.coroutines.delay(2000)
+            runCatching { write(buildJsonObject { put("websim", "save"); put("projectId", info.projectId); put("projectVersion", info.version); put("message", message) }) }
+        }
+    }
+
     private var sessionId: String? = null
     private var socket: io.ktor.client.plugins.websocket.DefaultClientWebSocketSession? = null
     private var job: Job? = null
@@ -182,6 +245,7 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
 
     private suspend fun handle(o: JsonObject) {
         val kind = o["websim"].str()
+        if (kind != null && kind.endsWith("_status")) o["id"].str()?.let { id -> pendingControl[id]?.let { it.complete(o); return } }
         when (kind) {
             "session_ready" -> {
                 sessionId = o["sessionId"].str(); connected = true
@@ -189,12 +253,25 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
                 if (modelReq == null) o["modelId"].str()?.let { model = it }
                 availableModels = (o["models"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it.str() } ?: emptyList()
                 write(buildJsonObject { put("websim", "turn_autosave"); put("enabled", true); put("promote", true); put("projectId", info.projectId); put("projectVersion", info.version) })
-                write(buildJsonObject { put("websim", "runtime_config"); put("hostOrigin", "https://websim.com"); put("projectId", info.projectId); put("id", "req-1") })
+                // The site configures the preview runtime only on bridges that inject it (bridgeVersion >= 1).
+                if (((o["bridgeVersion"] as? JsonPrimitive)?.intOrNull ?: 0) >= 1) write(buildJsonObject { put("websim", "runtime_config"); put("hostOrigin", "https://websim.com"); put("projectId", info.projectId); put("id", "req-1") })
+                previewReady = true // the host logs in to the preview origin before it loads the frame
                 replaying = true
                 write(buildJsonObject { put("websim", "replay"); put("id", "req-2") })
             }
             "replay_user" -> o["text"].str()?.let { messages += ChatMsg.User(it) }
             "replay_status" -> replaying = false
+            // `staleDocument`: the preview had already loaded before the runtime was configured, so it reloads.
+            "runtime_config_status" -> if (o["phase"].str() == "done" && (o["staleDocument"] as? JsonPrimitive)?.booleanOrNull == true) previewNonce++
+            // The project was changed elsewhere (another session, the site): this session now has its latest version.
+            "project_updated" -> if (o["kept"].let { (it as? JsonPrimitive)?.booleanOrNull } != true) {
+                previewNonce++
+                (o["version"] as? JsonPrimitive)?.intOrNull?.let { version = it }
+            }
+            "seed_status" -> if (o["phase"].str() == "done" && o["projectId"].str() == info.projectId) {
+                (o["version"] as? JsonPrimitive)?.intOrNull?.let { version = it }
+                if (!seeded) { seeded = true; previewNonce++ }
+            }
             "turn_usage" -> {
                 lastCredits = (o["creditsCharged"] as? JsonPrimitive)?.intOrNull ?: 0
                 (o["costUsd"] as? JsonPrimitive)?.doubleOrNull?.let { usd ->
@@ -212,7 +289,7 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
                 if (o["phase"].str() == null || o["phase"].str() == "done") { o["modelId"].str()?.let { model = it }; modelReq = null }
                 else { model = modelBefore; modelReq = null; error = o["message"].str() ?: "Couldn't switch the agent" }
             }
-            "save_status" -> if (o["phase"].str() == "done") (o["version"] as? JsonPrimitive)?.intOrNull?.let { version = it }
+            "save_status" -> if (o["phase"].str() == "done") { unsaved = false; (o["version"] as? JsonPrimitive)?.intOrNull?.let { version = it } }
             null -> {
                 if (o["id"].str() == modelReq && o["method"] == null) { modelReq = null; if (o["error"] != null) { model = modelBefore; error = o["error"]?.jsonObject?.get("message").str() ?: "Couldn't switch the agent" }; return }
                 if (o["method"].str() == "session/update") update(o["params"]?.jsonObject?.get("update")?.jsonObject ?: return)
@@ -236,6 +313,9 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
             }
             "tool_call", "tool_call_update" -> {
                 val id = u["toolCallId"].str() ?: return
+                u["kind"].str()?.let { toolKinds[id] = it }
+                // The site: a finished tool that isn't read/search/think/fetch may have changed the workspace.
+                if (u["status"].str() == "completed" && !replaying && toolKinds[id] !in listOf("read", "search", "think", "fetch")) checkFiles()
                 val i = messages.indexOfFirst { it is ChatMsg.Tool && it.id == id }
                 val old = messages.getOrNull(i) as? ChatMsg.Tool
                 val title = u["title"].str() ?: old?.title ?: "Working"
@@ -290,6 +370,7 @@ internal fun parseBuilderInfo(body: String): BuilderInfo {
         version = (o["project_version"] as? JsonPrimitive)?.intOrNull ?: 1,
         wsUrl = s("acp_ws_url") ?: error("no socket"),
         previewUrl = s("preview_url"),
+        previewToken = s("preview_auth_token"),
     )
 }
 

@@ -89,13 +89,15 @@
   var INSET = false;
   window.__wsInset = function (on) { INSET = !!on; if (S.iframe) S.iframe.style.borderRadius = INSET ? '16px' : ''; };
   // Show another revision (or the latest, with null) in place: the app's browser stays, only the project's frame is rebuilt.
-  window.__wsReload = function (version) {
-    CFG.version = version || null;
+  window.__wsReload = function (version) { CFG.version = version || null; CFG.preview = null; return rebuild(); };
+  // The build session's live preview (the site's builder takeover): the frame shows the sandbox's own preview url, `?r=<nonce>`, instead of a saved revision.
+  window.__wsPreview = function (p) { CFG.preview = p && p.url ? p : null; return rebuild(); };
+  function rebuild() {
     try { if (S.iframe) S.iframe.remove(); } catch (e) {}
     S.iframe = null; S.ready = false; minted = null;
     if (stopEvents) { try { stopEvents(); } catch (e) {} stopEvents = null; }
     return boot().catch(function (e) { console.error('[ws-host]', e); });
-  };
+  }
   var bootGen = 0;
   async function boot() {
     var my = ++bootGen; // a newer boot (a version change mid-load) supersedes this one
@@ -112,9 +114,12 @@
     var route = (S.project.slug && S.project.created_by) ? { type: 'slug', username: S.project.created_by.username, slug: S.project.slug } : { type: 'project', id: S.project.id };
     if (CFG.version) route.version = CFG.version;
     var src = S.frameOrigin + '/?' + new URLSearchParams([['v', String(S.revision.version)], ['__websim_origin', ORIGIN], ['__websim_route', JSON.stringify(route)]]).toString();
+    if (CFG.preview && CFG.preview.url) {
+      try { var pu = new URL(CFG.preview.url); pu.searchParams.set('r', String(CFG.preview.nonce || 0)); S.frameOrigin = pu.origin; src = pu.toString(); } catch (e) { CFG.preview = null; }
+    }
     // Private projects need the content origin's session cookie before the first request; the rest log in alongside.
-    var login = projectLogin();
-    if (S.project.visibility === 'private') await login.catch(function () {});
+    var login = CFG.preview ? previewLogin(CFG.preview) : projectLogin();
+    if (CFG.preview || S.project.visibility === 'private') await login.catch(function () {});
     if (my !== bootGen) return;
     var f = document.createElement('iframe');
     f.id = 'contentWindow'; f.name = 'contentWindow';
@@ -141,6 +146,14 @@
   // `__Host-websim_session` cookie they set when handed the project-scoped token (`POST {origin}/login`); the token is minted by
   // `GET /projects/:id` and refreshed twice a day.
   var minted = null;
+  // A build session's sandbox preview takes its own token (`preview_auth_token`) the same way (`POST {preview origin}/login`).
+  var previewLoggedIn = null;
+  async function previewLogin(P) {
+    if (!P.token || previewLoggedIn === P.token) return;
+    var r = await fetch(new URL('login', P.url).toString(), { method: 'POST', headers: { 'x-websim-project-scoped-token': P.token }, credentials: 'include' });
+    if (!r.ok) throw new Error('Preview login returned ' + r.status);
+    previewLoggedIn = P.token;
+  }
   async function projectLogin() {
     if (!token) return;
     var r = await api('GET', '/projects/' + S.project.id);
@@ -427,9 +440,28 @@
     var fd = new FormData();
     if (opts && opts.video) { var c = {}; c[file.name] = { preprocessVideo: true, source: 'project' }; fd.append('contents', JSON.stringify(c)); }
     fd.append('file', file);
-    var r = await fetch(ORIGIN + '/api/v1/projects/' + S.project.id + '/revisions/' + S.revision.version + '/blobs', { method: 'POST', headers: token ? { Authorization: 'Bearer ' + token } : {}, body: fd });
+    var r = await fetch(ORIGIN + '/api/v1/projects/' + ((opts && opts.projectId) || S.project.id) + '/revisions/' + ((opts && opts.projectVersion) || S.revision.version) + '/blobs', { method: 'POST', headers: token ? { Authorization: 'Bearer ' + token } : {}, body: fd });
     if (!r.ok) { var eb = null; try { eb = await r.json(); } catch (e) {} throw new Error((eb && eb.error && eb.error.message) || 'Upload failed'); }
     return await r.json();
+  }
+  // While a build session's preview is showing (the site's builder takeover) an upload also lands in the sandbox's workspace: the file's bytes go to the
+  // app in pieces (a native call carries its data in the url) and the app writes them through the build session; a checkpoint save follows 2s later.
+  var sandboxWaits = {};
+  window.__wsSandboxDone = function (id, err) { var w = sandboxWaits[id]; if (!w) return; delete sandboxWaits[id]; if (err) w.reject(new Error(err)); else w.resolve(); };
+  function fileBase64(file) {
+    return new Promise(function (ok, no) { var r = new FileReader(); r.onload = function () { var s = String(r.result); ok(s.slice(s.indexOf(',') + 1)); }; r.onerror = function () { no(r.error || new Error('Read failed')); }; r.readAsDataURL(file); });
+  }
+  async function sandboxWrite(name, size, data) {
+    var id = uuid(), PIECE = 96 * 1024, n = Math.max(1, Math.ceil(data.length / PIECE));
+    var done = new Promise(function (resolve, reject) { sandboxWaits[id] = { resolve: resolve, reject: reject }; });
+    for (var i = 0; i < n; i++) native('sandboxChunk', { id: id, i: i, n: n, name: name, size: size, data: data.slice(i * PIECE, (i + 1) * PIECE) });
+    return done;
+  }
+  async function takeoverUpload(file, video) {
+    var P = CFG.preview; if (!P) throw new Error('The build session is not connected');
+    var m = await uploadBlob(file, { video: video, projectId: P.projectId, projectVersion: P.projectVersion });
+    await sandboxWrite(file.name, file.size, await fileBase64(file));
+    return m;
   }
   var VIDEO = /\.(mp4|m4v|webm|mov|mkv|avi|ogv|3gp)$/i;
   M.uploadFile = async function (blob, opts) {
@@ -442,10 +474,12 @@
       gesture.spend();
       if (!S.user) { native('login', { reason: 'app-auth', app: appName() }); throw new Error('Sign in to upload a video'); }
       var name = (file.name || '').replace(/[^A-Za-z0-9._-]/g, '_') || 'video.mp4';
-      var vr = await uploadBlob(new File([file], VIDEO.test(name) ? name : name + '.mp4', { type: file.type }), { video: true });
+      var vf = new File([file], VIDEO.test(name) ? name : name + '.mp4', { type: file.type });
+      var vr = CFG.preview ? await takeoverUpload(vf, true) : await uploadBlob(vf, { video: true });
       if (opts.postGrant === true && S.user && !S.user.is_anonymous) return { url: vr.url, postGrant: grantIssue(vr.url, S.user.id) };
       return opts.postGrant === true ? { url: vr.url } : vr.url;
     }
+    if (CFG.preview) return (await takeoverUpload(file, false)).url;
     if (!token) { native('login', { reason: 'app-auth', app: appName() }); throw new Error('Sign in to upload'); }
     var r = await uploadBlob(file);
     return r.url;
@@ -593,9 +627,13 @@
   M.sendSocketMessage = function (m) { if (!sock || sock.readyState !== 1) { sockQueue.push(m); return; } sock.send(m); };
   var room = null;
   M.connectRoomSocket = async function () {
-    var pid = S.project && S.project.id; if (!pid) throw new Error('No project found');
+    // The site's builder takeover: while a build session's preview shows, the frame joins the sandbox's draft room (`<project>:draft`, served from the preview's `/server.js`).
+    var P = CFG.preview, own = S.project && S.project.id;
+    var pid = (P && P.projectId && P.projectId !== own ? P.projectId : null) || own; if (!pid) throw new Error('No project found');
     if (room) { room.socket.close(); room = null; }
-    var socket = party({ party: 'project_room', room: pid, query: async function () { return { token: token || undefined, resume: '1' }; } });
+    var base = P ? P.url.replace(/\/+$/, '') : null, source = base ? base + '/server.js' : null, sessionRef = null;
+    if (base) { try { var mm = new URL(base).host.match(/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:__[^.]+)?\.sandbox\.(?:websim\.com|websim\.localhost:\d+)$/); sessionRef = mm ? mm[1] : null; } catch (e) {} }
+    var socket = party({ party: 'project_room', room: source ? pid + ':draft' : pid, query: async function () { var q = { token: token || undefined, resume: '1' }; if (source) { q.source = source; if (sessionRef) q.sessionRef = sessionRef; } return q; } });
     var st = { socket: socket, queue: [], appPings: 0 }; room = st;
     var enc = new TextEncoder();
     var stream = new ReadableStream({

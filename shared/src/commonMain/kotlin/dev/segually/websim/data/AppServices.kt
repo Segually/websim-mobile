@@ -138,6 +138,8 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
 
     /** The project page currently open over the home screens, if any. */
     var openProject by mutableStateOf<ProjectEntry?>(null)
+    /** While the Build panel is open on the project page, the project's frame shows this live sandbox preview instead of a saved revision. */
+    var buildPreview by mutableStateOf<LivePreview?>(null)
     /** The project page's pinned sidebar tab (rail buttons); null = sidebar hidden. */
     var projectTab by mutableStateOf<String?>("comments")
     /** Bumped when the running project reports a comment change, so the open page re-reads its comments. */
@@ -277,3 +279,6 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
     /** The site shows nothing at 0 and "99+" past 99. */
     val unreadLabel: String? get() = if (unread <= 0) null else if (unread > 99) "99+" else unread.toString()
 }
+
+/** The live preview of an open build session: the sandbox's [spec] (reloaded whenever its nonce changes) and the [session] that serves it. */
+class LivePreview(val spec: dev.segually.websim.platform.PreviewSpec, val session: BuilderChat)

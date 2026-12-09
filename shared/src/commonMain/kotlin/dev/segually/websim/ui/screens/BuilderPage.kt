@@ -100,23 +100,7 @@ fun BuilderPage(info: BuilderInfo, services: AppServices, landscape: Boolean, to
     val scope = rememberCoroutineScope()
     val chat = remember(info) { services.builderChat(info) }
     LaunchedEffect(chat) { services.ensureProject(info.projectId); services.projectCache[info.projectId]?.project?.currentVersion?.let { chat.adopt(it) } }
-    // While the agent builds, the open project follows each autosaved revision (`save_status` moves chat.version). Once the turn
-    // has ended and the new revision's row exists (with its screenshot) the page is settled and polling stops.
-    LaunchedEffect(chat.version, chat.busy) {
-        val pid = info.projectId
-        var tries = 0
-        while (tries++ < 8) {
-            val row = runCatching { services.api.revisions(pid) }.getOrNull()?.firstOrNull { it.version == chat.version }
-            if (row != null) {
-                services.openProject?.takeIf { it.project?.id == pid }?.let { open ->
-                    services.openProject = open.copy(revision = dev.segually.websim.data.ApiRevision(row.version, row.screenshot ?: open.revision?.currentScreenshotUrl))
-                }
-                if (!chat.busy && row.screenshot != null) break
-            }
-            if (!chat.busy && row != null && tries >= 3) break
-            kotlinx.coroutines.delay(if (chat.busy) 4000 else 2000)
-        }
-    }
+    FollowSavedRevisions(chat, services)
     var tab by remember { mutableStateOf("build") }
     var refresh by remember { mutableStateOf(0) }
     var more by remember { mutableStateOf(false) }
@@ -171,6 +155,34 @@ fun BuilderPage(info: BuilderInfo, services: AppServices, landscape: Boolean, to
     }
 }
 
+/** The site's builder takeover: with the build session ready, the project's frame shows the sandbox's own preview (`preview_url`, `?r=<nonce>`). */
+internal fun BuilderChat.livePreview(): dev.segually.websim.data.LivePreview? =
+    info.previewUrl?.takeIf { takesOver }?.let { dev.segually.websim.data.LivePreview(dev.segually.websim.platform.PreviewSpec(it, previewNonce, info.projectId, info.version, info.previewToken), this) }
+
+/**
+ * The open project page follows the build: each autosaved revision (`save_status` moves chat.version), or an update from elsewhere
+ * (`project_updated`), becomes the selected revision, and once the turn has ended and the new revision's row exists (with its
+ * screenshot) the page is settled and polling stops.
+ */
+@Composable
+internal fun FollowSavedRevisions(chat: BuilderChat, services: AppServices) {
+    LaunchedEffect(chat.version, chat.busy) {
+        val pid = chat.info.projectId
+        var tries = 0
+        while (tries++ < 8) {
+            val row = runCatching { services.api.revisions(pid) }.getOrNull()?.firstOrNull { it.version == chat.version }
+            if (row != null) {
+                services.openProject?.takeIf { it.project?.id == pid }?.let { open ->
+                    if (open.revision?.version != row.version || (open.revision?.currentScreenshotUrl == null && row.screenshot != null)) services.openProject = open.copy(revision = dev.segually.websim.data.ApiRevision(row.version, row.screenshot ?: open.revision?.currentScreenshotUrl))
+                }
+                if (!chat.busy && row.screenshot != null) break
+            }
+            if (!chat.busy && row != null && tries >= 3) break
+            kotlinx.coroutines.delay(if (chat.busy) 4000 else 2000)
+        }
+    }
+}
+
 @Composable
 private fun PreviewPlaceholder(chat: BuilderChat, services: AppServices, visible: Boolean = true, refresh: Int = 0) {
     val c = WsTheme.colors
@@ -182,7 +194,7 @@ private fun PreviewPlaceholder(chat: BuilderChat, services: AppServices, visible
         if (!visible) dev.segually.websim.platform.ProjectOverlay.Cover()
         androidx.compose.runtime.key(refresh) {
             Box(if (visible) Modifier.fillMaxSize() else Modifier.fillMaxSize().offset(x = 20000.dp)) {
-                ProjectPlayer(entry.copy(revision = dev.segually.websim.data.ApiRevision(chat.version, null)), services, Modifier.fillMaxSize(), androidx.compose.ui.layout.ContentScale.Fit)
+                ProjectPlayer(entry.copy(revision = dev.segually.websim.data.ApiRevision(chat.version, null)), services, Modifier.fillMaxSize(), androidx.compose.ui.layout.ContentScale.Fit, chat.livePreview())
             }
         }
         return

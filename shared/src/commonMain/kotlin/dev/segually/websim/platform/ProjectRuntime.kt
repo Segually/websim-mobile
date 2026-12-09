@@ -26,7 +26,14 @@ class ProjectRunSpec(
     val html: String,
     /** Secret of this page load: only the host page holds it, so only the host page can raise native verbs (not the project's frame). */
     val nonce: String = "",
+    /** The build session's live preview (sandbox url, reload nonce) shown instead of a saved revision. */
+    val preview: PreviewSpec? = null,
 )
+
+/** A build session's sandbox preview: [url] is the session's `preview_url`, reloaded for each new [nonce]; uploads go to [projectId]/[projectVersion]. */
+data class PreviewSpec(val url: String, val nonce: Int, val projectId: String, val projectVersion: Int, val token: String? = null) {
+    fun json() = "{\"url\":${quote(url)},\"token\":${token?.let { quote(it) } ?: "null"},\"nonce\":$nonce,\"projectId\":${quote(projectId)},\"projectVersion\":$projectVersion}"
+}
 
 /** Lets the app talk back into the host page (the notification sheet's answer, a refreshed token). */
 class ProjectRuntimeControl {
@@ -37,6 +44,10 @@ class ProjectRuntimeControl {
     }
     /** Shows another revision (null: the latest) in the running host, without recreating the browser. */
     fun reload(version: Int?) { evaluate?.invoke("window.__wsReload&&window.__wsReload(${version ?: "null"})") }
+    /** Shows the build session's live preview (reloads for each new [nonce]). */
+    fun preview(p: PreviewSpec) { evaluate?.invoke("window.__wsPreview&&window.__wsPreview(${p.json()})") }
+    /** The sandbox write of an upload's bytes finished (`error` null) or failed. */
+    fun sandboxDone(id: String, error: String?) { evaluate?.invoke("window.__wsSandboxDone&&window.__wsSandboxDone(${quote(id)},${error?.let { quote(it) } ?: "null"})") }
     /** Developer setting "Inset": rounds the project frame corners. */
     fun setInset(on: Boolean) { evaluate?.invoke("window.__wsInset&&window.__wsInset($on)") }
     fun answerNotifications(answer: String) { evaluate?.invoke("window.__wsNotificationAnswer&&window.__wsNotificationAnswer(${quote(answer)})") }
@@ -85,7 +96,7 @@ object ProjectRuntimeHost {
     }
 
     fun page(js: String, spec: ProjectRunSpec): String {
-        val cfg = "{\"projectId\":${quote(spec.projectId)},\"cookies\":[${spec.cookies.joinToString(",") { "[${quote(it.first)},${quote(it.second)}]" }}],\"version\":${spec.version ?: "null"},\"token\":${quote(spec.token)},\"dark\":${spec.dark},\"nonce\":${quote(spec.nonce)}}"
+        val cfg = "{\"projectId\":${quote(spec.projectId)},\"cookies\":[${spec.cookies.joinToString(",") { "[${quote(it.first)},${quote(it.second)}]" }}],\"version\":${spec.version ?: "null"},\"token\":${quote(spec.token)},\"dark\":${spec.dark},\"nonce\":${quote(spec.nonce)}${spec.preview?.let { ",\"preview\":${it.json()}" } ?: ""}}"
         return "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
             "<style>html,body{margin:0;height:100%;background:${if (spec.dark) "#171717" else "#f3f4f6"};overflow:hidden}</style></head><body>" +
             "<script>window.__WS=$cfg</script><script>$js</script></body></html>"

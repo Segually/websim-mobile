@@ -43,6 +43,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.jsonObject
 
 /**
@@ -52,7 +53,8 @@ import kotlinx.serialization.json.jsonObject
  */
 @OptIn(org.jetbrains.compose.resources.ExperimentalResourceApi::class)
 @Composable
-internal fun ProjectPlayer(entry: ProjectEntry, services: AppServices, modifier: Modifier, scale: ContentScale) {
+internal fun ProjectPlayer(entry: ProjectEntry, services: AppServices, modifier: Modifier, scale: ContentScale, live: dev.segually.websim.data.LivePreview? = null) {
+    val preview = live?.spec
     val runtime = services.api.platform.projectRuntime
     val p = entry.project
     if (runtime == null || p == null) { PlayerThumb(entry, services, modifier, scale); return }
@@ -63,6 +65,8 @@ internal fun ProjectPlayer(entry: ProjectEntry, services: AppServices, modifier:
     val token by produceState<String?>(null, p.id) { value = runCatching { services.api.accessToken().orEmpty() }.getOrDefault("") }
     val cookies by produceState<List<Pair<String, String>>?>(null, p.id) { value = runCatching { services.api.siteCookies() }.getOrDefault(emptyList()) + ("theme" to dev.segually.websim.theme.ThemeChoice.mode) }
     val control = remember(p.id) { ProjectRuntimeControl() }
+    val liveRef = androidx.compose.runtime.rememberUpdatedState(live)
+    val chunks = remember(p.id) { mutableMapOf<String, Array<String?>>() }
     val uri = LocalUriHandler.current
     val scope = services.appScope
     var ask by remember(p.id) { mutableStateOf<Pair<String, String>?>(null) }
@@ -74,6 +78,21 @@ internal fun ProjectPlayer(entry: ProjectEntry, services: AppServices, modifier:
             scope.launch {
                 when (verb) {
                     "loaded" -> hostReady = true
+                    // An upload from the running project while a build session shows: its bytes arrive in pieces and are written into the sandbox.
+                    "sandboxChunk" -> {
+                        val id = s("id") ?: return@launch; val n = (o["n"] as? JsonPrimitive)?.intOrNull ?: 1; val i = (o["i"] as? JsonPrimitive)?.intOrNull ?: 0
+                        val pieces = chunks.getOrPut(id) { arrayOfNulls<String>(n) }
+                        pieces[i] = s("data") ?: ""
+                        if (pieces.all { it != null }) {
+                            chunks.remove(id)
+                            val session = liveRef.value?.session
+                            val name = s("name") ?: "file"
+                            if (session == null) control.sandboxDone(id, "The build session is not connected")
+                            else runCatching { session.uploadToSandbox(name, pieces.joinToString(""), (o["size"] as? JsonPrimitive)?.longOrNull ?: 0L) }
+                                .onSuccess { session.checkpoint("Upload $name"); control.sandboxDone(id, null) }
+                                .onFailure { control.sandboxDone(id, it.message ?: "Upload failed") }
+                        }
+                    }
                     "gpu" -> println("[websim] WebGL renderer: " + (s("renderer") ?: "unknown"))
                     "open" -> s("url")?.takeIf { it.startsWith("http") }?.let { runCatching { uri.openUri(it) } }
                     "navigate" -> when (s("type")) {
@@ -109,12 +128,18 @@ internal fun ProjectPlayer(entry: ProjectEntry, services: AppServices, modifier:
     // is handed to the running host, which rebuilds only the project's frame — no new browser, no new host page.
     val spec = remember(p.id, dark, code) {
         val nonce = ProjectRuntimeHost.newNonce()
-        val s = ProjectRunSpec(p.id, version, t, dark, jar, onNative, "", nonce)
-        ProjectRunSpec(p.id, version, t, dark, jar, onNative, ProjectRuntimeHost.page(code, s), nonce)
+        val s = ProjectRunSpec(p.id, version, t, dark, jar, onNative, "", nonce, preview)
+        ProjectRunSpec(p.id, version, t, dark, jar, onNative, ProjectRuntimeHost.page(code, s), nonce, preview)
     }
     var applied by remember(spec) { mutableStateOf(version) }
-    LaunchedEffect(spec, version, hostReady) {
-        if (hostReady && version != applied) { applied = version; control.reload(version) }
+    var appliedPreview by remember(spec) { mutableStateOf(preview) }
+    // A build session's live preview replaces the revision while it lasts (a new nonce reloads it); without one, the shown revision follows `version`.
+    LaunchedEffect(spec, version, preview, hostReady) {
+        if (!hostReady) return@LaunchedEffect
+        if (preview != appliedPreview) {
+            appliedPreview = preview
+            if (preview != null) control.preview(preview) else { applied = version; control.reload(version) }
+        } else if (preview == null && version != applied) { applied = version; control.reload(version) }
     }
     val inset = dev.segually.websim.data.DevSettings.inset
     LaunchedEffect(hostReady, inset) { if (hostReady) control.setInset(inset) }

@@ -253,5 +253,10 @@ private fun BuildSidebar(projectId: String, version: Int, services: AppServices)
     val chat = remember(i) { BuilderChat(services.api, scope, i) }
     androidx.compose.runtime.DisposableEffect(chat) { chat.start(); onDispose { chat.stop() } }
     LaunchedEffect(chat) { chat.adopt(version) }
+    // The site shows the build session's live preview in the page's frame while this panel is open, and follows each new revision.
+    FollowSavedRevisions(chat, services)
+    val live = chat.livePreview()
+    LaunchedEffect(live?.spec) { services.buildPreview = live }
+    androidx.compose.runtime.DisposableEffect(projectId) { onDispose { services.buildPreview = null } }
     BuilderPanel(chat, services, tab) { tab = it }
 }
