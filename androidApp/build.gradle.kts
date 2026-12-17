@@ -12,8 +12,8 @@ android {
         applicationId = "dev.segually.websim"
         minSdk = 27
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
     }
 
     // Release signing comes from the environment (WEBSIM_KEYSTORE, WEBSIM_KEYSTORE_PASSWORD, WEBSIM_KEY_ALIAS); nothing is committed.
