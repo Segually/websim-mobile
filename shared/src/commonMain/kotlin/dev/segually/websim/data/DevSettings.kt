@@ -33,6 +33,11 @@ object DevSettings {
     var localAgentCommand by mutableStateOf("opencode acp"); private set
     /** Environment for the agent, one `NAME=value` per line: where your own provider keys go (e.g. `ANTHROPIC_API_KEY=...`). Kept in this app's preferences file. */
     var localAgentEnv by mutableStateOf(""); private set
+    /** Any platform: build with the agent of a server you run (`websim --serve`), directly or through a tunnel. */
+    var remoteAgent by mutableStateOf(false); private set
+    var remoteAgentUrl by mutableStateOf(""); private set
+    /** The server's token: whoever has it can run the agent on that machine. Kept in this app's preferences file, unencrypted. */
+    var remoteAgentToken by mutableStateOf(""); private set
     /** Local agent tool calls: "ask" prompts for every one, "auto" lets the harness allow the ones that look safe and asks about the rest. */
     var localPermissionMode by mutableStateOf("ask"); private set
     /** Local agent: never ask, allow every tool call (the agent can run anything on this computer). */
@@ -52,6 +57,9 @@ object DevSettings {
         prefs.get("dev.localAgent")?.let { localAgent = it == "true" }
         prefs.get("dev.localAgentCommand")?.takeIf { it.isNotBlank() }?.let { localAgentCommand = it }
         prefs.get("dev.localAgentEnv")?.let { localAgentEnv = it }
+        prefs.get("dev.remoteAgent")?.let { remoteAgent = it == "true" }
+        prefs.get("dev.remoteAgentUrl")?.let { remoteAgentUrl = it }
+        prefs.get("dev.remoteAgentToken")?.let { remoteAgentToken = it }
         prefs.get("dev.localPermissionMode")?.takeIf { it == "ask" || it == "auto" }?.let { localPermissionMode = it }
         prefs.get("dev.localSkipPermissions")?.let { localSkipPermissions = it == "true" }
     }
@@ -66,6 +74,9 @@ object DevSettings {
     fun changeLocalAgent(on: Boolean) { localAgent = on; store?.put("dev.localAgent", on.toString()) }
     fun changeLocalAgentCommand(v: String) { localAgentCommand = v; store?.put("dev.localAgentCommand", v) }
     fun changeLocalAgentEnv(v: String) { localAgentEnv = v; store?.put("dev.localAgentEnv", v) }
+    fun changeRemoteAgent(on: Boolean) { remoteAgent = on; store?.put("dev.remoteAgent", on.toString()) }
+    fun changeRemoteAgentUrl(v: String) { remoteAgentUrl = v; store?.put("dev.remoteAgentUrl", v) }
+    fun changeRemoteAgentToken(v: String) { remoteAgentToken = v; store?.put("dev.remoteAgentToken", v) }
     fun changeLocalPermissionMode(v: String) { if (v == "ask" || v == "auto") { localPermissionMode = v; store?.put("dev.localPermissionMode", v) } }
     fun changeLocalSkipPermissions(on: Boolean) { localSkipPermissions = on; store?.put("dev.localSkipPermissions", on.toString()) }
 

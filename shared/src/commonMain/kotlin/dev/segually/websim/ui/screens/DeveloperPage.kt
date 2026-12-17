@@ -139,6 +139,13 @@ internal fun DeveloperPage(services: AppServices, topInset: Dp, bottomInset: Dp,
             Section("Builder")
             Toggle("Builder cost debug", "Each turn shows the provider's USD cost, tokens, cache and requests instead of credits.", DevSettings.builderCostDebug) { DevSettings.changeBuilderCostDebug(it) }
 
+            Section("Remote agent server")
+            Toggle("Build with an agent on a server", "Editing an existing project uses the agent of a server you run (websim --serve from the desktop app) instead of websim's. The server never gets your websim session: its calls go through this app. Takes priority over a local agent.", DevSettings.remoteAgent) { DevSettings.changeRemoteAgent(it) }
+            if (DevSettings.remoteAgent) {
+                Field("Server URL", "Where it listens, or your tunnel's address (a bare host gets https, except on this machine and private networks). Phones need https.", DevSettings.remoteAgentUrl) { DevSettings.changeRemoteAgentUrl(it) }
+                Field("Token", "Printed when the server starts. Whoever has it can run the agent on that machine. Stored in this app's preferences file, unencrypted.", DevSettings.remoteAgentToken) { DevSettings.changeRemoteAgentToken(it) }
+            }
+
             if (services.api.platform.localAgent != null) {
                 Section("Local agent")
                 Toggle("Build with an agent on this computer", "Editing an existing project uses an ACP agent here (opencode by default) in a folder on this machine. Each turn is saved to websim as a revision. New projects and remixes still use websim's agent.", DevSettings.localAgent) { DevSettings.changeLocalAgent(it) }

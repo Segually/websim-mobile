@@ -29,7 +29,7 @@ import kotlinx.serialization.json.put
  * `{}` creates a project, `{project_id, project_version, version_picked: true}` opens one for editing and
  * `{project_id, project_version, remix: true}` remixes it into a new project (`project_id` here is the new one).
  */
-data class BuilderInfo(val projectId: String, val version: Int, val wsUrl: String, val previewUrl: String?, val previewToken: String? = null, val local: Boolean = false)
+data class BuilderInfo(val projectId: String, val version: Int, val wsUrl: String, val previewUrl: String?, val previewToken: String? = null, val local: Boolean = false, val remote: Boolean = false)
 
 /** One row of `GET /projects/:id/revisions` (`data[].project_revision` + `data[].site.prompt.text`). */
 data class RevisionRow(val id: String, val version: Int, val draft: Boolean, val screenshot: String?, val prompt: String?, val from: Int? = null)
@@ -343,6 +343,8 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
                 "done" -> { unsaved = false; (o["version"] as? JsonPrimitive)?.intOrNull?.let { version = it; workspaceVersion = it } }
                 "error" -> messages += ChatMsg.Notice(o["message"].str() ?: "Couldn't save the changes.")
             }
+            // A remote agent server asks the app to make a websim call for it (it never holds the session).
+            "store_request" -> scope.launch { runCatching { write(serveStoreRequest(WebsimRevisionStore(api), o)) } }
             "permission_request" -> {
                 val id = o["requestId"].str() ?: return
                 permissions.removeAll { it.id == id }

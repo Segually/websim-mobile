@@ -100,16 +100,7 @@ class LocalHarness(private val dataDir: File = defaultDataDir()) : LocalAgentBac
                     // A page on another site can't read the project through this port by pointing its own name at 127.0.0.1.
                     val host = call.request.headers[HttpHeaders.Host]?.substringBeforeLast(':')
                     if (host != "127.0.0.1" && host != "localhost") return@get call.respond(HttpStatusCode.Forbidden)
-                    var path = call.parameters.getAll("path")?.joinToString("/") ?: ""
-                    if (path.isEmpty() || path.endsWith("/")) path += "index.html"
-                    val file = workspace.resolve(path)
-                    val top = path.substringBefore('/')
-                    if (file == null || !file.isFile || top in Workspace.SKIP_DIRS || path == "AGENTS.md") return@get call.respond(HttpStatusCode.NotFound)
-                    var type = ContentType.defaultForFilePath(file.path)
-                    if (type.contentType == "text" || type.contentSubtype in setOf("javascript", "json", "xml", "svg+xml")) type = type.withCharset(Charsets.UTF_8)
-                    call.response.header(HttpHeaders.CacheControl, "no-store")
-                    call.response.header(HttpHeaders.AccessControlAllowOrigin, "*")
-                    call.respondBytes(file.readBytes(), type)
+                    respondWorkspaceFile(call, workspace, call.parameters.getAll("path")?.joinToString("/") ?: "")
                 }
             }
         }
@@ -137,4 +128,18 @@ class LocalHarness(private val dataDir: File = defaultDataDir()) : LocalAgentBac
         /** The local agent runs where the agents do: Linux and Windows. */
         fun supported(): Boolean = System.getProperty("os.name").lowercase().let { it.contains("linux") || it.contains("win") }
     }
+}
+
+/** Serves one file of a workspace to a preview request (the project's own files only; never the harness's `.websim/`, `.git` or `AGENTS.md`). */
+internal suspend fun respondWorkspaceFile(call: io.ktor.server.application.ApplicationCall, workspace: Workspace, rawPath: String) {
+    var path = rawPath
+    if (path.isEmpty() || path.endsWith("/")) path += "index.html"
+    val file = workspace.resolve(path)
+    val top = path.substringBefore('/')
+    if (file == null || !file.isFile || top in Workspace.SKIP_DIRS || path == "AGENTS.md") return call.respond(HttpStatusCode.NotFound)
+    var type = ContentType.defaultForFilePath(file.path)
+    if (type.contentType == "text" || type.contentSubtype in setOf("javascript", "json", "xml", "svg+xml")) type = type.withCharset(Charsets.UTF_8)
+    call.response.header(HttpHeaders.CacheControl, "no-store")
+    call.response.header(HttpHeaders.AccessControlAllowOrigin, "*")
+    call.respondBytes(file.readBytes(), type)
 }

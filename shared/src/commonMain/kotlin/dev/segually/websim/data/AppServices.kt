@@ -69,6 +69,7 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
      * already exists, otherwise websim's own session.
      */
     suspend fun builderSession(projectId: String?, version: Int?, remix: Boolean = false): BuilderInfo {
+        if (DevSettings.remoteAgent && DevSettings.remoteAgentUrl.isNotBlank() && projectId != null && !remix) return RemoteAgentBackend.open(DevSettings.remoteAgentUrl, DevSettings.remoteAgentToken, projectId, version ?: 1)
         val local = api.platform.localAgent
         if (local != null && DevSettings.localAgent && projectId != null && !remix) return local.open(api, projectId, version ?: 1)
         return api.builderSession(projectId, version, remix)

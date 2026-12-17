@@ -144,7 +144,8 @@ private class DesktopPlatform(override val background: DesktopBackground, overri
 }
 
 @OptIn(ExperimentalComposeUiApi::class)
-fun main() {
+fun main(args: Array<String>) {
+    if ("--serve" in args) return runServer(args)
     // Lets Compose content (the back button, menus, toasts) draw over the embedded browser.
     System.setProperty("compose.interop.blending", "true")
     val background = DesktopBackground()

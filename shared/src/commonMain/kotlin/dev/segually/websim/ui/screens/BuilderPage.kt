@@ -986,7 +986,7 @@ private fun AgentPicker(chat: BuilderChat, services: AppServices) {
     val label = options.firstOrNull { it.id == current }?.label ?: "Websim Agent"
     Box {
         Row(Modifier.tapNoRipple { if (!chat.busy && !(local && chat.availableModels.size < 2)) open = true }.padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            BasicText(if (local) "Local · $label" else label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = if (local) 180.dp else 128.dp), style = wsText(12f, 16f, 400, grey))
+            BasicText(if (local) (if (chat.info.remote) "Remote · $label" else "Local · $label") else label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = if (local) 180.dp else 128.dp), style = wsText(12f, 16f, 400, grey))
             if (!local || chat.availableModels.size > 1) LucideIcon(Lucide.ChevronDown, 12.dp, grey)
         }
         if (open) dev.segually.websim.ui.components.AnchoredPopup(dev.segually.websim.ui.components.MenuSide.End, { open = false }) {
