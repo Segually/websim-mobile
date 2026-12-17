@@ -9,6 +9,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.coroutines.async
 
 const val FEED_PROJECT_ID = "kh9_z79286jjr053ev06"
 
@@ -833,6 +834,93 @@ class WebsimApi(private val auth: AuthManager) {
 
     suspend fun websocket(url: String, block: suspend io.ktor.client.plugins.websocket.DefaultClientWebSocketSession.() -> Unit) =
         auth.webSocket(url + (if ('?' in url) "&" else "?") + "client=app-" + kotlin.random.Random.nextInt(100000, 999999), block)
+
+    // ---- Saving a workspace as a revision (the site's manual save, `useLocalFileChanges`), used by the local agent ----
+
+    /** Where a save lands: a draft revision's version and id. */
+    class SaveTarget(val version: Int, val id: String)
+
+    private val pushRule = mapOf("x-websim-push-rule" to "1")
+
+    /** One file's bytes by its `bucket_key`. */
+    suspend fun projectAsset(key: String): ByteArray = auth.getBytes("https://project-assets.websim.com/$key") ?: throw ApiException(0, "Couldn't read a project file")
+
+    /** Every file of a revision with its bytes (`GET .../assets`, then `project-assets.websim.com/<bucket_key>`). */
+    suspend fun revisionFileBytes(projectId: String, version: Int): Map<String, ByteArray> = kotlinx.coroutines.coroutineScope {
+        revisionFileKeys(projectId, version).chunked(6).flatMap { batch ->
+            batch.map { (path, key) -> async { path to (auth.getBytes("https://project-assets.websim.com/$key") ?: throw ApiException(0, "Couldn't read $path")) } }.map { it.await() }
+        }.toMap()
+    }
+
+    /** The draft a save lands in: [baseVersion] itself while it is a draft, else a new draft built on it (`POST /projects/:id/revisions {parent_version}`). */
+    suspend fun draftFor(projectId: String, baseVersion: Int): SaveTarget {
+        revisions(projectId).firstOrNull { it.version == baseVersion && it.draft }?.let { return SaveTarget(it.version, it.id) }
+        val r = auth.api(HttpMethod.Post, "/projects/$projectId/revisions", body = buildJsonObject { put("parent_version", baseVersion) }.toString(), extraHeaders = pushRule)
+        if (!r.ok) throw ApiException(r.status, "Couldn't start a new revision (${r.status})")
+        val rev = kotlinx.serialization.json.Json.parseToJsonElement(r.body).jsonObj["project_revision"]?.jsonObj ?: throw ApiException(0, "Unexpected answer")
+        return SaveTarget((rev["version"] as kotlinx.serialization.json.JsonPrimitive).content.toInt(), (rev["id"] as kotlinx.serialization.json.JsonPrimitive).content)
+    }
+
+    /** `POST /sites`: records the edit on the draft (what the site calls before a manual save uploads its files); [text] is what History shows for it. */
+    suspend fun recordManualEdit(projectId: String, target: SaveTarget, indexHtml: String, text: String) {
+        val body = buildJsonObject {
+            put("content", indexHtml); put("project_id", projectId); put("project_version", target.version); put("project_revision_id", target.id)
+            put("prompt_data_override", buildJsonObject { put("type", "manual-edit"); put("text", text); put("data", kotlinx.serialization.json.JsonNull) })
+        }.toString()
+        val r = auth.api(HttpMethod.Post, "/sites", body = body)
+        if (!r.ok) throw ApiException(r.status, "Couldn't record the change (${r.status})")
+    }
+
+    /** Uploads files into a draft; [replacing] are the paths that already exist in it. */
+    suspend fun saveFiles(projectId: String, version: Int, files: List<Triple<String, String, ByteArray>>, replacing: Set<String>) {
+        for (batch in files.chunked(20)) {
+            val r = auth.uploadAssets("/projects/$projectId/revisions/$version/assets", batch, replacing)
+            if (!r.ok) throw ApiException(r.status, "Couldn't upload files (${r.status})")
+        }
+    }
+
+    /** `POST .../edit-assets {operation:{type:"delete", path}}`. */
+    suspend fun deleteAsset(projectId: String, version: Int, path: String) {
+        val r = auth.api(HttpMethod.Post, "/projects/$projectId/revisions/$version/edit-assets", body = buildJsonObject { put("operation", buildJsonObject { put("type", "delete"); put("path", path) }) }.toString())
+        if (!r.ok) throw ApiException(r.status, "Couldn't remove $path (${r.status})")
+    }
+
+    /**
+     * Saves a draft as a version (`PATCH .../revisions/:v {draft:false}`). When the project moved on meanwhile (`project_moved`) the
+     * site catches the draft up with the newer version first; this does the same, and stops with an error when both changed a file.
+     * Returns the version that landed and whether it was caught up (so the caller's files may be out of date).
+     */
+    suspend fun landDraft(projectId: String, version: Int, attempt: Int = 1): Pair<Int, Boolean> {
+        val r = auth.api(HttpMethod.Patch, "/projects/$projectId/revisions/$version", body = buildJsonObject { put("draft", false) }.toString(), extraHeaders = pushRule)
+        if (r.ok) return version to (attempt > 1)
+        val moved = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(r.body).jsonObj["error"]?.jsonObj?.get("code")?.let { (it as kotlinx.serialization.json.JsonPrimitive).content } == "project_moved" }.getOrDefault(false)
+        if (!moved || attempt > 3) throw ApiException(r.status, "Couldn't save the revision (${r.status})")
+        val c = auth.api(HttpMethod.Post, "/projects/$projectId/revisions/$version/catch-up", body = "{}", extraHeaders = pushRule)
+        if (!c.ok) throw ApiException(c.status, "Couldn't catch the revision up (${c.status})")
+        val o = kotlinx.serialization.json.Json.parseToJsonElement(c.body).jsonObj
+        val overlaps = (o["overlaps"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? kotlinx.serialization.json.JsonObject)?.get("path")?.let { p -> (p as? kotlinx.serialization.json.JsonPrimitive)?.content } } ?: emptyList()
+        val next = (o["version"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: version
+        if (overlaps.isNotEmpty()) throw ApiException(409, "Not saved: someone else also changed ${overlaps.take(3).joinToString(", ")}${if (overlaps.size > 3) " and ${overlaps.size - 3} more" else ""}. Your changes are in draft v$next.")
+        return landDraft(projectId, next, attempt + 1)
+    }
+
+    /** Whether new versions of the project go live by themselves (`project.auto_set_current`). */
+    suspend fun autoSetsCurrent(projectId: String): Boolean {
+        val r = auth.api(HttpMethod.Get, "/projects/$projectId")
+        if (!r.ok) return false
+        return runCatching { (kotlinx.serialization.json.Json.parseToJsonElement(r.body).jsonObj["project"]?.jsonObj?.get("auto_set_current") as? kotlinx.serialization.json.JsonPrimitive)?.content == "true" }.getOrDefault(false)
+    }
+
+    /** `PATCH /projects/:id {current_version}`. */
+    suspend fun setCurrentVersion(projectId: String, version: Int) {
+        val r = auth.api(HttpMethod.Patch, "/projects/$projectId", body = buildJsonObject { put("current_version", version) }.toString())
+        if (!r.ok) throw ApiException(r.status, "Couldn't make v$version live (${r.status})")
+    }
+
+    /** Asks for a screenshot of a revision (`POST .../screenshots {generate, set_revision_current}`); failure doesn't matter to the save. */
+    suspend fun requestScreenshot(projectId: String, version: Int) {
+        runCatching { auth.postFields("/projects/$projectId/revisions/$version/screenshots", mapOf("generate" to "true", "set_revision_current" to "true")) }
+    }
 
     /** `GET /user/subscription` — the plan behind the profile menu's "Upgrade/Manage Plan (name)". */
     /** `GET /user/usage` — read by the site for the plan shown in Settings and the menu. */

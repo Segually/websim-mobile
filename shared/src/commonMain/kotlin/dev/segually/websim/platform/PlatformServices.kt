@@ -31,6 +31,8 @@ interface PlatformServices {
     val imageCacheBytes: Long get() = 0L
     /** Small settings that survive restarts (the developer settings); null where there is no place to keep them. */
     val preferences: Preferences? get() = null
+    /** Runs the build agent on this machine (Linux and Windows desktop); null elsewhere. */
+    val localAgent: dev.segually.websim.data.LocalAgentBackend? get() = null
     /** The embedded browser's own inspector (desktop Chromium); null where the host has none. */
     val devTools: ProjectDevTools? get() = null
     /** Saves a remote file for the user (Android download manager, desktop save dialog). */

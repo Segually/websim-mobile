@@ -7,11 +7,21 @@ plugins {
 kotlin {
     jvm()
     sourceSets {
+        jvmTest.dependencies {
+            implementation(kotlin("test"))
+            implementation(libs.ktor.client.websockets)
+        }
         jvmMain.dependencies {
             implementation(projects.shared)
             implementation(compose.desktop.currentOs)
             implementation(libs.kotlinx.coroutines.swing)
             implementation(libs.ktor.client.cio)
+            // The local agent: a loopback server for the builder socket and the workspace preview.
+            implementation(libs.kotlinx.serialization.json)
+            implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.ktor.server.core)
+            implementation(libs.ktor.server.cio)
+            implementation(libs.ktor.server.websockets)
             // The sign-in window: Chromium (JCEF) in a Swing window; the engine itself is downloaded on first use.
             implementation("me.friwi:jcefmaven:132.3.1")
             // Video playback (JavaFX Media) is shown through a Swing panel.

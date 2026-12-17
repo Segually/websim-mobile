@@ -116,6 +116,7 @@ private class DesktopPlatform(override val background: DesktopBackground, overri
         File(File(System.getenv("WEBSIM_SESSION_FILE") ?: "${System.getProperty("user.home")}/.config/websim-mobile/session.json").parentFile, "preferences.properties"),
     )
     override val devTools: dev.segually.websim.platform.ProjectDevTools = DesktopDevTools
+    override val localAgent: dev.segually.websim.data.LocalAgentBackend? = if (dev.segually.websim.desktop.harness.LocalHarness.supported()) dev.segually.websim.desktop.harness.LocalHarness() else null
     override val blobCache: dev.segually.websim.platform.BlobCache = FileBlobCache(File(System.getenv("XDG_CACHE_HOME") ?: "${System.getProperty("user.home")}/.cache", "websim-mobile/images"))
     override val videoSurface: dev.segually.websim.platform.VideoSurface = DesktopVideoSurface
     override val projectRuntime: dev.segually.websim.platform.ProjectRuntime = DesktopProjectRuntime

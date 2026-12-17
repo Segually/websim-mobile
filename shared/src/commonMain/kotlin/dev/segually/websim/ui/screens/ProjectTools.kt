@@ -245,7 +245,7 @@ private fun BuildSidebar(projectId: String, version: Int, services: AppServices)
     var info by remember(projectId) { mutableStateOf<BuilderInfo?>(null) }
     var tab by remember(projectId) { mutableStateOf("build") }
     LaunchedEffect(projectId) {
-        runCatching { services.api.builderSession(projectId, version) }
+        runCatching { services.builderSession(projectId, version) }
             .onSuccess { info = it }
             .onFailure { services.showToast("Couldn't start the builder"); services.projectTab = "comments" }
     }
@@ -255,6 +255,9 @@ private fun BuildSidebar(projectId: String, version: Int, services: AppServices)
     LaunchedEffect(chat) { chat.adopt(version) }
     // The site shows the build session's live preview in the page's frame while this panel is open, and follows each new revision.
     FollowSavedRevisions(chat, services)
+    // Local agent: when the revision in focus changes (a History row, the page's own switcher), the workspace is reset to it.
+    val focused = services.openProject?.takeIf { it.project?.id == projectId }?.revision?.version
+    LaunchedEffect(focused) { focused?.let { chat.reseed(it) } }
     val live = chat.livePreview()
     LaunchedEffect(live?.spec) { services.buildPreview = live }
     androidx.compose.runtime.DisposableEffect(projectId) { onDispose { services.buildPreview = null } }

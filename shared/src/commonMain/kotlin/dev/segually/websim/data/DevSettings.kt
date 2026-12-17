@@ -27,6 +27,16 @@ object DevSettings {
     var feedStyle by mutableStateOf("grid"); private set
     /** Desktop: right-click a running project → Inspect (Chromium's DevTools). */
     var cefDevTools by mutableStateOf(false); private set
+    /** Linux/Windows desktop: build with an ACP agent running on this machine instead of websim's agent. */
+    var localAgent by mutableStateOf(false); private set
+    /** The command that starts the ACP agent (any agent that speaks ACP over stdio; opencode by default). */
+    var localAgentCommand by mutableStateOf("opencode acp"); private set
+    /** Environment for the agent, one `NAME=value` per line: where your own provider keys go (e.g. `ANTHROPIC_API_KEY=...`). Kept in this app's preferences file. */
+    var localAgentEnv by mutableStateOf(""); private set
+    /** Local agent tool calls: "ask" prompts for every one, "auto" lets the harness allow the ones that look safe and asks about the rest. */
+    var localPermissionMode by mutableStateOf("ask"); private set
+    /** Local agent: never ask, allow every tool call (the agent can run anything on this computer). */
+    var localSkipPermissions by mutableStateOf(false); private set
 
     /** Reads the saved values; called once the platform is known. */
     fun attach(prefs: Preferences?) {
@@ -39,6 +49,11 @@ object DevSettings {
         prefs.get("dev.docking")?.let { docking = it == "true" }
         prefs.get("dev.feedStyle")?.takeIf { it in FEED_STYLES }?.let { feedStyle = it }
         prefs.get("dev.cefDevTools")?.let { cefDevTools = it == "true" }
+        prefs.get("dev.localAgent")?.let { localAgent = it == "true" }
+        prefs.get("dev.localAgentCommand")?.takeIf { it.isNotBlank() }?.let { localAgentCommand = it }
+        prefs.get("dev.localAgentEnv")?.let { localAgentEnv = it }
+        prefs.get("dev.localPermissionMode")?.takeIf { it == "ask" || it == "auto" }?.let { localPermissionMode = it }
+        prefs.get("dev.localSkipPermissions")?.let { localSkipPermissions = it == "true" }
     }
 
     fun changeInset(on: Boolean) { inset = on; store?.put("dev.inset", on.toString()) }
@@ -48,6 +63,11 @@ object DevSettings {
     fun changeDocking(on: Boolean) { docking = on; store?.put("dev.docking", on.toString()) }
     fun changeFeedStyle(v: String) { if (v in FEED_STYLES) { feedStyle = v; store?.put("dev.feedStyle", v) } }
     fun changeCefDevTools(on: Boolean) { cefDevTools = on; store?.put("dev.cefDevTools", on.toString()) }
+    fun changeLocalAgent(on: Boolean) { localAgent = on; store?.put("dev.localAgent", on.toString()) }
+    fun changeLocalAgentCommand(v: String) { localAgentCommand = v; store?.put("dev.localAgentCommand", v) }
+    fun changeLocalAgentEnv(v: String) { localAgentEnv = v; store?.put("dev.localAgentEnv", v) }
+    fun changeLocalPermissionMode(v: String) { if (v == "ask" || v == "auto") { localPermissionMode = v; store?.put("dev.localPermissionMode", v) } }
+    fun changeLocalSkipPermissions(on: Boolean) { localSkipPermissions = on; store?.put("dev.localSkipPermissions", on.toString()) }
 
     val LAYOUTS = listOf("auto", "phone", "desktop")
     val FEED_STYLES = listOf("grid", "swipe")

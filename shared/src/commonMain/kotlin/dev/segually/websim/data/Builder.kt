@@ -29,10 +29,16 @@ import kotlinx.serialization.json.put
  * `{}` creates a project, `{project_id, project_version, version_picked: true}` opens one for editing and
  * `{project_id, project_version, remix: true}` remixes it into a new project (`project_id` here is the new one).
  */
-data class BuilderInfo(val projectId: String, val version: Int, val wsUrl: String, val previewUrl: String?, val previewToken: String? = null)
+data class BuilderInfo(val projectId: String, val version: Int, val wsUrl: String, val previewUrl: String?, val previewToken: String? = null, val local: Boolean = false)
 
 /** One row of `GET /projects/:id/revisions` (`data[].project_revision` + `data[].site.prompt.text`). */
 data class RevisionRow(val id: String, val version: Int, val draft: Boolean, val screenshot: String?, val prompt: String?, val from: Int? = null)
+
+/**
+ * A local agent's tool call waiting for an answer (`permission_request`): [command] is what a shell tool would run, [path] the file an edit
+ * touches, [risky] and [reason] why the harness's pattern check wouldn't allow it on its own, and [alwaysLabel] what "always allow" would cover.
+ */
+class PermissionRequest(val id: String, val title: String, val kind: String?, val command: String?, val path: String?, val risky: Boolean, val reason: String?, val alwaysLabel: String?)
 
 class TurnCost(val usd: Double, val model: String?, val totalTokens: Long?, val cachedTokens: Long?, val requests: Int?)
 
@@ -131,6 +137,48 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
         private set
     /** The site's builder view (`Xo`): the sandbox's preview shows while a turn runs or changes are unsaved, otherwise the saved revision. */
     val takesOver get() = previewReady && (busy || unsaved)
+    private var pendingReseed: Int? = null
+
+    /** Local agent: the tool calls waiting for the user's answer. */
+    val permissions = mutableStateListOf<PermissionRequest>()
+    /** What the local agent is told to do about tool calls: "skip" (developer setting) wins over "ask" / "auto". */
+    val permissionMode: String get() = if (DevSettings.localSkipPermissions) "skip" else DevSettings.localPermissionMode
+
+    /** Tells the local agent's harness the current mode (on connect, and whenever it or the developer setting changes). */
+    fun syncPermissionMode() {
+        if (!info.local) return
+        scope.launch { runCatching { write(buildJsonObject { put("websim", "permission_mode"); put("mode", permissionMode) }) } }
+    }
+
+    fun setPermissionMode(mode: String) { DevSettings.changeLocalPermissionMode(mode); syncPermissionMode() }
+
+    /** [decision]: "once", "always" (the request's [PermissionRequest.alwaysLabel]), "auto" (allow this one and switch to auto mode) or "deny". */
+    fun answerPermission(id: String, decision: String) {
+        permissions.removeAll { it.id == id }
+        if (decision == "auto") DevSettings.changeLocalPermissionMode("auto")
+        scope.launch { runCatching { write(buildJsonObject { put("websim", "permission_response"); put("requestId", id); put("decision", decision) }) } }
+    }
+
+    /** The revision the agent's workspace holds (`seed_status` / `save_status` / `reseed_status`); only the local agent reports it. */
+    var workspaceVersion by mutableStateOf<Int?>(null)
+        private set
+
+    /**
+     * Local agent: the workspace follows the revision in focus. `reseed` resets it to [v]'s files (the shim waits for a running turn
+     * and its save first); the preview reloads once it is done.
+     */
+    fun reseed(v: Int) {
+        if (!info.local) return
+        val held = workspaceVersion
+        if (held == null) { pendingReseed = v; return } // not seeded yet: apply once it is
+        if (v == held) return
+        scope.launch {
+            val r = runCatching { control(buildJsonObject { put("websim", "reseed"); put("projectId", info.projectId); put("version", v) }, 180_000) }.getOrNull()
+            if (r?.get("phase").str() == "done") { workspaceVersion = v; version = v; unsaved = false; previewNonce++ }
+            else messages += ChatMsg.Notice(r?.get("message").str() ?: "Couldn't switch the workspace to v$v.")
+        }
+    }
+
     private val toolKinds = mutableMapOf<String, String>()
     private var filesSig: String? = null
     private var filesJob: Job? = null
@@ -201,7 +249,7 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
                     }
                 }
             }.onFailure { error = it.message ?: "Connection failed" }
-            connected = false; busy = false; socket = null
+            connected = false; busy = false; socket = null; permissions.clear()
         }
     }
 
@@ -255,6 +303,7 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
                 write(buildJsonObject { put("websim", "turn_autosave"); put("enabled", true); put("promote", true); put("projectId", info.projectId); put("projectVersion", info.version) })
                 // The site configures the preview runtime only on bridges that inject it (bridgeVersion >= 1).
                 if (((o["bridgeVersion"] as? JsonPrimitive)?.intOrNull ?: 0) >= 1) write(buildJsonObject { put("websim", "runtime_config"); put("hostOrigin", "https://websim.com"); put("projectId", info.projectId); put("id", "req-1") })
+                syncPermissionMode()
                 previewReady = true // the host logs in to the preview origin before it loads the frame
                 replaying = true
                 write(buildJsonObject { put("websim", "replay"); put("id", "req-2") })
@@ -269,8 +318,9 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
                 (o["version"] as? JsonPrimitive)?.intOrNull?.let { version = it }
             }
             "seed_status" -> if (o["phase"].str() == "done" && o["projectId"].str() == info.projectId) {
-                (o["version"] as? JsonPrimitive)?.intOrNull?.let { version = it }
+                (o["version"] as? JsonPrimitive)?.intOrNull?.let { version = it; workspaceVersion = it }
                 if (!seeded) { seeded = true; previewNonce++ }
+                pendingReseed?.also { pendingReseed = null }?.let { if (it != workspaceVersion) reseed(it) }
             }
             "turn_usage" -> {
                 lastCredits = (o["creditsCharged"] as? JsonPrimitive)?.intOrNull ?: 0
@@ -289,7 +339,22 @@ class BuilderChat(private val api: WebsimApi, private val scope: CoroutineScope,
                 if (o["phase"].str() == null || o["phase"].str() == "done") { o["modelId"].str()?.let { model = it }; modelReq = null }
                 else { model = modelBefore; modelReq = null; error = o["message"].str() ?: "Couldn't switch the agent" }
             }
-            "save_status" -> if (o["phase"].str() == "done") { unsaved = false; (o["version"] as? JsonPrimitive)?.intOrNull?.let { version = it } }
+            "save_status" -> when (o["phase"].str()) {
+                "done" -> { unsaved = false; (o["version"] as? JsonPrimitive)?.intOrNull?.let { version = it; workspaceVersion = it } }
+                "error" -> messages += ChatMsg.Notice(o["message"].str() ?: "Couldn't save the changes.")
+            }
+            "permission_request" -> {
+                val id = o["requestId"].str() ?: return
+                permissions.removeAll { it.id == id }
+                permissions += PermissionRequest(
+                    id, o["title"].str() ?: "Tool call", o["kind"].str(), o["command"].str(), o["path"].str(),
+                    (o["risky"] as? JsonPrimitive)?.booleanOrNull == true, o["reason"].str(), o["alwaysLabel"].str(),
+                )
+            }
+            "permission_resolved" -> o["requestId"].str()?.let { id -> permissions.removeAll { it.id == id } }
+            "notice" -> messages += ChatMsg.Notice(o["message"].str() ?: return)
+            // The local agent reports what stopped it (not installed, crashed) this way.
+            "error" -> { busy = false; messages += ChatMsg.Notice(o["message"].str() ?: "The agent failed.") }
             null -> {
                 if (o["id"].str() == modelReq && o["method"] == null) { modelReq = null; if (o["error"] != null) { model = modelBefore; error = o["error"]?.jsonObject?.get("message").str() ?: "Couldn't switch the agent" }; return }
                 if (o["method"].str() == "session/update") update(o["params"]?.jsonObject?.get("update")?.jsonObject ?: return)
@@ -375,3 +440,12 @@ internal fun parseBuilderInfo(body: String): BuilderInfo {
 }
 
 @Suppress("unused") private val keep: JsonArray? = null
+
+/**
+ * Runs the build agent on this machine instead of websim's sandbox: a local server speaks the builder socket's dialect, drives an
+ * ACP agent (opencode by default) in a workspace folder, and saves that workspace as a revision after each turn.
+ */
+interface LocalAgentBackend {
+    /** Opens (or returns the running) local session for a project at [version]; the result is what [BuilderChat] connects to. */
+    suspend fun open(api: WebsimApi, projectId: String, version: Int): BuilderInfo
+}

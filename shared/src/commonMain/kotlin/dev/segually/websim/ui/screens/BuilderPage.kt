@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.decodeToImageBitmap
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.gestures.scrollBy
@@ -386,7 +387,42 @@ private fun ChatPane(chat: BuilderChat, services: AppServices) {
             }
         }
         chat.error?.let { BasicText(it, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = wsText(12f, 16f, 400, Color(0xFFEF4444))) }
+        chat.permissions.firstOrNull()?.let { PermissionCard(chat, it, chat.permissions.size - 1) }
+        // The developer setting can change while the builder is open.
+        LaunchedEffect(dev.segually.websim.data.DevSettings.localSkipPermissions) { if (chat.connected) chat.syncPermissionMode() }
         ChatComposer(chat, services)
+    }
+}
+
+/** A local agent's tool call waiting for an answer: what it will run, why it wasn't allowed automatically, and the ways to answer. */
+@Composable
+private fun PermissionCard(chat: BuilderChat, r: dev.segually.websim.data.PermissionRequest, more: Int) {
+    val c = WsTheme.colors
+    val grey = if (c.dark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
+    val line = if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB)
+    val amber = Color(0xFFD97706)
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = 4.dp).clip(RoundedCornerShape(12.dp)).background(if (c.dark) Color(0xFF171717) else Color.White)
+            .border(1.dp, if (r.risky) amber.copy(alpha = 0.6f) else line, RoundedCornerShape(12.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            LucideIcon(Lucide.SquareTerminal, 14.dp, grey)
+            BasicText("Allow this tool call?", modifier = Modifier.weight(1f), style = wsText(14f, 20f, 500, c.text))
+            if (more > 0) BasicText("+$more waiting", style = wsText(12f, 16f, 400, grey))
+        }
+        BasicText(
+            r.command ?: r.path ?: r.title, maxLines = 6, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(if (c.dark) Color(0x6627272A) else Color(0x66F4F4F5)).padding(horizontal = 8.dp, vertical = 6.dp),
+            style = wsText(12f, 16f, 400, c.text).copy(fontFamily = FontFamily.Monospace),
+        )
+        r.reason?.let { BasicText(it, style = wsText(12f, 16f, 400, if (r.risky) amber else grey)) }
+        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            BasicText("Allow once", modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF3E63DD)).tapNoRipple { chat.answerPermission(r.id, "once") }.padding(horizontal = 10.dp, vertical = 5.dp), style = wsText(12f, 16f, 500, Color.White))
+            BasicText("Deny", modifier = Modifier.clip(RoundedCornerShape(6.dp)).border(1.dp, line, RoundedCornerShape(6.dp)).tapNoRipple { chat.answerPermission(r.id, "deny") }.padding(horizontal = 10.dp, vertical = 5.dp), style = wsText(12f, 16f, 500, c.text))
+            r.alwaysLabel?.let { BasicText("Always allow $it", modifier = Modifier.clip(RoundedCornerShape(6.dp)).tapNoRipple { chat.answerPermission(r.id, "always") }.padding(horizontal = 6.dp, vertical = 5.dp), style = wsText(12f, 16f, 400, grey).copy(fontFamily = FontFamily.Monospace)) }
+            if (chat.permissionMode == "ask") BasicText("Turn on auto mode", modifier = Modifier.clip(RoundedCornerShape(6.dp)).tapNoRipple { chat.answerPermission(r.id, "auto") }.padding(horizontal = 6.dp, vertical = 5.dp), style = wsText(12f, 16f, 400, grey))
+        }
     }
 }
 
@@ -445,6 +481,14 @@ private fun ChatComposer(chat: BuilderChat, services: AppServices) {
                 BasicText("Attach files", style = wsText(12f, 16f, 400, grey))
             }
             Box(Modifier.weight(1f))
+            if (chat.info.local) {
+                val mode = chat.permissionMode
+                BasicText(
+                    when (mode) { "skip" -> "No permission checks"; "auto" -> "Auto mode"; else -> "Ask first" },
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).then(if (mode == "skip") Modifier else Modifier.tapNoRipple { chat.setPermissionMode(if (mode == "auto") "ask" else "auto") }).padding(4.dp),
+                    style = wsText(12f, 16f, 400, if (mode == "skip") Color(0xFFD97706) else grey),
+                )
+            }
             AgentPicker(chat, services)
             val can = (draft.isNotBlank() || files.isNotEmpty()) && !chat.busy && chat.connected
             BasicText(if (chat.busy) "…" else "Send", modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(if (can) Color(0xFF3E63DD) else Color(0xFF9CA3AF)).tapNoRipple { if (can) send() }.padding(horizontal = 10.dp, vertical = 4.dp), style = wsText(12f, 16f, 500, Color.White))
@@ -488,6 +532,8 @@ internal fun HistoryPane(chat: BuilderChat, services: AppServices, onTab: (Strin
             val pick = {
                 if (!selected) {
                     chat.adopt(r.version)
+                    // The local agent's workspace follows the revision in focus.
+                    chat.reseed(r.version)
                     // site: a click on an entry navigates the project page to that revision
                     services.openProject?.takeIf { it.project?.id == chat.info.projectId }?.let { open ->
                         services.openProject = open.copy(revision = dev.segually.websim.data.ApiRevision(r.version, r.screenshot ?: open.revision?.currentScreenshotUrl))
@@ -930,24 +976,28 @@ private fun AgentPicker(chat: BuilderChat, services: AppServices) {
     val c = WsTheme.colors
     val grey = if (c.dark) Color(0xFFA1A1AA) else Color(0xFF6B7280)
     var open by remember { mutableStateOf(false) }
-    val current = chat.model ?: agentCatalog[0].id
-    val options = remember(chat.availableModels, current) {
+    val local = chat.info.local
+    val current = chat.model ?: if (local) "agent" else agentCatalog[0].id
+    val options = remember(chat.availableModels, current, local) {
+        if (local) return@remember chat.availableModels.ifEmpty { listOf(current) }.map { AgentOption(it, it.substringAfterLast('/'), 0) }
         val base = if (chat.availableModels.isEmpty()) agentCatalog.take(3) else agentCatalog.filter { it.id in chat.availableModels }
         if (base.any { it.id == current }) base else base + (agentCatalog.firstOrNull { it.id == current } ?: AgentOption(current, current.substringAfter('/'), 1))
     }
     val label = options.firstOrNull { it.id == current }?.label ?: "Websim Agent"
     Box {
-        Row(Modifier.tapNoRipple { if (!chat.busy) open = true }.padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            BasicText(label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 128.dp), style = wsText(12f, 16f, 400, grey))
-            LucideIcon(Lucide.ChevronDown, 12.dp, grey)
+        Row(Modifier.tapNoRipple { if (!chat.busy && !(local && chat.availableModels.size < 2)) open = true }.padding(4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            BasicText(if (local) "Local · $label" else label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = if (local) 180.dp else 128.dp), style = wsText(12f, 16f, 400, grey))
+            if (!local || chat.availableModels.size > 1) LucideIcon(Lucide.ChevronDown, 12.dp, grey)
         }
         if (open) dev.segually.websim.ui.components.AnchoredPopup(dev.segually.websim.ui.components.MenuSide.End, { open = false }) {
-            Column(Modifier.popIn().width(220.dp).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF171717) else Color.White).border(1.dp, if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(4.dp)) {
+            Column(Modifier.popIn().width(if (local) 280.dp else 220.dp).then(if (local) Modifier.heightIn(max = 360.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()) else Modifier).clip(RoundedCornerShape(8.dp)).background(if (c.dark) Color(0xFF171717) else Color.White).border(1.dp, if (c.dark) Color(0xFF3F3F46) else Color(0xFFE5E7EB), RoundedCornerShape(8.dp)).padding(4.dp)) {
                 options.forEach { o ->
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(if (o.id == current) (if (c.dark) Color(0x14FFFFFF) else Color(0xFFF4F4F5)) else Color.Transparent).tapNoRipple { open = false; chat.setModel(o.id) { services.showToast(it) } }.padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         BasicText(o.label.removePrefix("Websim "), modifier = Modifier.weight(1f), style = wsText(14f, 20f, 400, c.text))
-                        BasicText("${o.diamonds}", style = wsText(12f, 16f, 400, grey))
-                        LucideIcon(WsIcons.Credits, 10.dp, grey)
+                        if (!local) {
+                            BasicText("${o.diamonds}", style = wsText(12f, 16f, 400, grey))
+                            LucideIcon(WsIcons.Credits, 10.dp, grey)
+                        }
                     }
                 }
             }

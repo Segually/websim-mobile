@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -88,6 +89,15 @@ internal fun DeveloperPage(services: AppServices, topInset: Dp, bottomInset: Dp,
             }
         }
     }
+    @Composable fun Field(label: String, note: String, value: String, minHeight: Dp = 36.dp, onChange: (String) -> Unit) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            BasicText(label, style = wsText(14f, 20f, 500, c.text))
+            BasicText(note, style = wsText(12f, 16f, 400, grey))
+            Box(Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = minHeight).clip(RoundedCornerShape(6.dp)).border(1.dp, line, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 8.dp)) {
+                androidx.compose.foundation.text.BasicTextField(value, onChange, textStyle = wsText(13f, 18f, 400, c.text).copy(fontFamily = FontFamily.Monospace), cursorBrush = androidx.compose.ui.graphics.SolidColor(c.text), modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
     @Composable fun Fact(label: String, value: String, warn: Boolean = false) {
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             BasicText(label, modifier = Modifier.weight(1f), style = wsText(14f, 20f, 400, grey))
@@ -128,6 +138,16 @@ internal fun DeveloperPage(services: AppServices, topInset: Dp, bottomInset: Dp,
 
             Section("Builder")
             Toggle("Builder cost debug", "Each turn shows the provider's USD cost, tokens, cache and requests instead of credits.", DevSettings.builderCostDebug) { DevSettings.changeBuilderCostDebug(it) }
+
+            if (services.api.platform.localAgent != null) {
+                Section("Local agent")
+                Toggle("Build with an agent on this computer", "Editing an existing project uses an ACP agent here (opencode by default) in a folder on this machine. Each turn is saved to websim as a revision. New projects and remixes still use websim's agent.", DevSettings.localAgent) { DevSettings.changeLocalAgent(it) }
+                if (DevSettings.localAgent) {
+                    Toggle("Dangerously skip permissions", "The agent's tool calls are never asked about: it can run any command and edit any file your user can. Off by default; otherwise each call asks first (or uses auto mode, set in the chat).", DevSettings.localSkipPermissions) { DevSettings.changeLocalSkipPermissions(it) }
+                    Field("Agent command", "Any agent that speaks ACP over stdio. It must be installed and on your PATH (for opencode: npm i -g opencode-ai).", DevSettings.localAgentCommand) { DevSettings.changeLocalAgentCommand(it) }
+                    Field("Environment", "One NAME=value per line: your own provider keys, e.g. ANTHROPIC_API_KEY=… The agent also reads its own login (opencode auth login). Stored in this app's preferences file, unencrypted.", DevSettings.localAgentEnv, minHeight = 64.dp) { DevSettings.changeLocalAgentEnv(it) }
+                }
+            }
 
             if (tools != null) {
                 Section("Browser")

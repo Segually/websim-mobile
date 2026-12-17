@@ -217,10 +217,11 @@ class AuthManager(
     }
 
     /** [version] picks the API generation: the site's project analytics lives only under `/api/v2`. */
-    suspend fun api(method: io.ktor.http.HttpMethod, path: String, query: Map<String, String> = emptyMap(), body: String? = null, version: String = "v1"): ApiResponse {
+    suspend fun api(method: io.ktor.http.HttpMethod, path: String, query: Map<String, String> = emptyMap(), body: String? = null, version: String = "v1", extraHeaders: Map<String, String> = emptyMap()): ApiResponse {
         suspend fun once(token: String?): ApiResponse {
             val r = http.request("$apiOrigin/api/$version$path") {
                 this.method = method
+                extraHeaders.forEach { (k, v) -> header(k, v) }
                 query.forEach { (k, v) -> parameter(k, v) }
                 header(HttpHeaders.Accept, "application/json")
                 if (token != null) header(HttpHeaders.Authorization, "Bearer $token")
@@ -291,8 +292,12 @@ class AuthManager(
     }
 
     /** Multipart POST of the site's asset uploader: a `contents` JSON part (`[{size, path}]`) then one part per file named by its index (verified in the bundle's `AW`). */
-    suspend fun uploadAssets(path: String, files: List<Triple<String, String, ByteArray>>): ApiResponse {
-        val contents = "[" + files.joinToString(",") { (p, _, b) -> "{\"size\":${b.size},\"path\":${kotlinx.serialization.json.JsonPrimitive(p)}}" } + "]"
+    suspend fun uploadAssets(path: String, files: List<Triple<String, String, ByteArray>>, replacing: Set<String> = emptySet()): ApiResponse {
+        // `existingAssetPath` marks a file that replaces the revision's file at that path (the site sets it for every file it overwrites).
+        val contents = "[" + files.joinToString(",") { (p, _, b) ->
+            val q = kotlinx.serialization.json.JsonPrimitive(p)
+            "{\"size\":${b.size},\"path\":$q" + (if (p in replacing) ",\"existingAssetPath\":$q" else "") + "}"
+        } + "]"
         suspend fun once(token: String?): ApiResponse {
             val r = http.submitFormWithBinaryData(
                 url = "$apiOrigin/api/v1$path",
@@ -361,6 +366,24 @@ class AuthManager(
         val r = http.get(url)
         if (r.status.isSuccess()) r.readRawBytes() else null
     } catch (e: CancellationException) { throw e } catch (e: Throwable) { null }
+
+    /** A plain multipart POST of text fields to `/api/v1[path]` (the site's screenshot request sends `generate` this way). */
+    suspend fun postFields(path: String, fields: Map<String, String>): ApiResponse {
+        suspend fun once(token: String?): ApiResponse {
+            val r = http.submitFormWithBinaryData(
+                url = "$apiOrigin/api/v1$path",
+                formData = io.ktor.client.request.forms.formData { fields.forEach { (k, v) -> append(k, v) } },
+            ) {
+                header(HttpHeaders.Accept, "application/json")
+                if (token != null) header(HttpHeaders.Authorization, "Bearer $token")
+            }
+            return ApiResponse(r.status.value, r.bodyAsText())
+        }
+        val first = once(accessToken())
+        if (first.status != 401 || session == null) return first
+        refresh(force = true)
+        return once(session?.accessToken)
+    }
 
     /** Linked login providers (`GET /auth/v1/user` → `identities[].provider`, what the site's `getUserIdentities` reads). */
     fun playSound(url: String) = platform.playSound(url)

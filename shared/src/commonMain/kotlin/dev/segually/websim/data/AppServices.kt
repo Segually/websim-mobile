@@ -64,13 +64,23 @@ class AppServices(val api: WebsimApi, val images: ImageLoader) {
     /** A prompt typed while the builder session is still being created; the chat sends it as soon as it is connected. */
     var queuedPrompt by mutableStateOf("")
 
+    /**
+     * Where the builder connects for a project: the local agent (developer setting, desktop only) when it is on and the project
+     * already exists, otherwise websim's own session.
+     */
+    suspend fun builderSession(projectId: String?, version: Int?, remix: Boolean = false): BuilderInfo {
+        val local = api.platform.localAgent
+        if (local != null && DevSettings.localAgent && projectId != null && !remix) return local.open(api, projectId, version ?: 1)
+        return api.builderSession(projectId, version, remix)
+    }
+
     /** Create a project (no id), edit one (`projectId`) or remix it (`remix`), then open the builder on the result. */
     suspend fun startBuilder(projectId: String? = null, version: Int? = null, remix: Boolean = false) {
         if (builderStarting) return
         builderStarting = true
         kotlinx.coroutines.coroutineScope {
             if (projectId != null) launch { prefetchRevisions(projectId) }
-            runCatching { api.builderSession(projectId, version, remix) }
+            runCatching { builderSession(projectId, version, remix) }
                 .onSuccess { if (builder?.wsUrl != it.wsUrl) closeBuilder(); builder = it; openProject = null; openProfile = null }
                 .onFailure { queuedPrompt = ""; showToast(if (remix) "Couldn't remix this project" else "Couldn't start the builder") }
         }
